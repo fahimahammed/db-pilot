@@ -1,0 +1,10 @@
+source/
+.DS_Store
+.env
+.idea
+*.iml
+*.log
+*.pyc
+build/
+dist/
+command.sh
