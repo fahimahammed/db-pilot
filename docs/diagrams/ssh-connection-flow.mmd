@@ -1,0 +1,15 @@
+sequenceDiagram
+    participant CLI as dbpilot
+    participant Trust as Local trust store
+    participant Host as Ubuntu SSH server
+    CLI->>Trust: Load enrolled fingerprint for endpoint
+    CLI->>Host: Begin handshake
+    Host-->>CLI: Present host public key
+    alt Fingerprint missing or mismatched
+        CLI->>Host: Abort before user authentication
+    else Fingerprint matches
+        CLI->>Host: Authenticate with local agent or key
+        Host-->>CLI: Authenticated transport
+        CLI->>Host: Open scoped channels
+        CLI->>Host: Close channels and transport
+    end

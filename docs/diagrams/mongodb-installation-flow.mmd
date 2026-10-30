@@ -1,0 +1,15 @@
+flowchart TD
+    Probe[Read OS CPU service and existing data] --> Gate{Compatible and fresh target?}
+    Gate -->|No| Block[Report blocker without install]
+    Gate -->|Yes| Resolve[Resolve signed exact qualified package set]
+    Resolve --> Available{All packages and clean plan?}
+    Available -->|No| Block
+    Available -->|Yes| Plan[Show package plan]
+    Plan --> Apply{Apply requested?}
+    Apply -->|No| End[Return plan]
+    Apply -->|Yes| Install[Lock recheck mask and install]
+    Install --> Secure[Configure secure service and bootstrap]
+    Secure --> Health{Authenticated version and readiness valid?}
+    Health -->|Yes| Done[Enable and record managed deployment]
+    Health -->|No| Recovery[Preserve evidence and reconcile]
+    Install -->|Partial failure| Recovery

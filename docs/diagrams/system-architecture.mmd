@@ -1,0 +1,11 @@
+flowchart LR
+    Human[Operator or automation] --> CLI[Local dbpilot]
+    CLI --> Core[Core management services]
+    Core --> State[Local YAML SQLite and credential references]
+    Core --> SSH[Verified SSH adapter]
+    SSH -->|Exec SFTP and tunnel| HostA[Ubuntu host A]
+    SSH -->|Exec SFTP and tunnel| HostB[Ubuntu host B]
+    HostA --> MongoA[MongoDB Community 8.0 or 9.0]
+    HostB --> MongoB[MongoDB Community 8.0 or 9.0]
+    HostA --> Timer[Optional systemd backup timer]
+    Timer --> Archive[Encrypted host archives]
