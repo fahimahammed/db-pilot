@@ -1,6 +1,6 @@
 # Architecture diagrams
 
-The Mermaid source files describe the proposed runtime, not a deployed application. The standalone diagrams illustrate the first supported path; for the full production deployment and failover sequence, see [remote management and replica sets](../28-remote-management-replica-set-and-recovery.md).
+The Mermaid source files describe the proposed runtime, not a deployed application. The standalone diagrams illustrate the first supported path; for the full production deployment and failover sequence, see [remote management and replica sets](../27-remote-management-replica-set-and-recovery.md).
 
 - [Full architecture with rendered Mermaid](full-architecture.md) · [Mermaid source](full-architecture.mmd)
 - [Compact system architecture](system-architecture.mmd)

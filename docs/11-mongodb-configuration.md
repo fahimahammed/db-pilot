@@ -1,4 +1,4 @@
-# 12 · MongoDB configuration
+# 11 · MongoDB configuration
 
 `core/mongodb/config` owns supported settings and the helper applies atomic file changes. Initial configuration uses native package paths and service account: `/etc/mongod.conf`, `/var/lib/mongodb`, `/var/log/mongodb/mongod.log`, WiredTiger, `127.0.0.1:27017`, and `security.authorization: enabled`. SSH protects management traffic; the DB port stays local by default. `show` reports typed known fields and active file hash without exposing certificate or credential bytes.
 

@@ -1,6 +1,6 @@
-# 30 · Future autoscaling
+# 29 · Future autoscaling
 
-**Roadmap only.** The [replica-set design](28-remote-management-replica-set-and-recovery.md) uses three fixed voting, data-bearing members. The [built-in monitor](29-built-in-monitoring-and-discord-alerts.md) observes and alerts; it has no authority to provision hosts, change membership, resize services or move data.
+**Roadmap only.** The [replica-set design](27-remote-management-replica-set-and-recovery.md) uses three fixed voting, data-bearing members. The [built-in monitor](28-built-in-monitoring-and-discord-alerts.md) observes and alerts; it has no authority to provision hosts, change membership, resize services or move data.
 
 ## What could scale
 

@@ -10,4 +10,4 @@
 | Create app access | `core/database` | Database materialized and scoped user checked | No secret output; verify before repeating uncertain writes |
 | Protect and restore data | `core/backup` | Verified archive and rehearsal against an empty target DB | Incomplete artifacts never look complete; partial restore reported |
 
-Operator journey: `init` → `server add` → `mongodb compatibility` → `mongodb install` → `database create` → `database user create` → `metrics watch` → `backup create` → isolated `backup restore`. Use a verified host key, access-controlled credentials and explicit consent before disruptive operations. Acceptance is the [repeatable VM workflow](20-testing-strategy.md), not parity with a managed cloud database service.
+Operator journey: `init` → `server add` → `mongodb compatibility` → `mongodb install` → `database create` → `database user create` → `metrics watch` → `backup create` → isolated `backup restore`. Use a verified host key, access-controlled credentials and explicit consent before disruptive operations. Acceptance is the [repeatable VM workflow](19-testing-strategy.md), not parity with a managed cloud database service.

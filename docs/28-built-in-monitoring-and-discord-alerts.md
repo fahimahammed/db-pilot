@@ -1,4 +1,4 @@
-# Built-in monitoring and Discord alerts
+# 28 · Built-in monitoring and Discord alerts
 
 The management host uses opt-in systemd one-shot jobs for collection and notification dispatch. Monitoring and Discord delivery have independent switches. Operators can use checks, history and incidents with Discord disabled. A separate heartbeat checker can alert if the manager itself stops working. No agent on MongoDB hosts or external metrics stack is required.
 

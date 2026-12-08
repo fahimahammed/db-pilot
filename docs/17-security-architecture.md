@@ -1,4 +1,4 @@
-# 18 · Security architecture
+# 17 · Security architecture
 
 Threat model: mistaken target, network interception, hostile host output, untrusted arguments/YAML, credential exposure, overprivileged local/remote identities, dependency and package compromise, destructive operator mistakes. Verified SSH authenticates an endpoint, not truthfulness of telemetry from a compromised host. Operators with local admin/root or a compromised target can access data in use; protections here restrict normal privilege and exposure.
 

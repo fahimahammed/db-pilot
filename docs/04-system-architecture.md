@@ -1,6 +1,6 @@
-# 05 · System architecture
+# 04 · System architecture
 
-[Full architecture](diagrams/full-architecture.md) · [Compact system view](diagrams/system-architecture.mmd) · [Module graph](diagrams/module-dependency-graph.mmd) · [Architecture review](26-architecture-review.md)
+[Full architecture](diagrams/full-architecture.md) · [Compact system view](diagrams/system-architecture.mmd) · [Module graph](diagrams/module-dependency-graph.mmd) · [Architecture review](25-architecture-review.md)
 
 ```text
 src/cli/{commands,formatters,terminal}    # Argument parsing, prompts, streams

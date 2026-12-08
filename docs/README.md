@@ -8,30 +8,30 @@ See the [requirements summary](../requirements.md) for the release scope and acc
 
 | Document | Canonical decisions |
 |---|---|
-| [Architecture and connectivity](28-remote-management-replica-set-and-recovery.md) | Full Mermaid architecture, permissions, topology, client URI and failover |
-| [CLI and state](06-cli-command-specification.md) | Commands, security boundaries, operation journal and output |
-| [Installation and lifecycle](11-mongodb-installation-and-management.md) | Compatibility, signed package policy, helper and recovery |
-| [Backup and disaster recovery](15-backup-and-restore.md) | Consistency, off-host storage and restore guarantees |
-| [Monitoring and Discord](29-built-in-monitoring-and-discord-alerts.md) | Connections, metrics, event catalog and enable/disable behavior |
-| [Delivery plan](22-roadmap-and-milestones.md) | Tests, packaging, production gates and future autoscaling |
-| [Evidence and decisions](25-source-register.md) | Dated official sources, package observations and design rationale |
+| [Architecture and connectivity](27-remote-management-replica-set-and-recovery.md) | Full Mermaid architecture, permissions, topology, client URI and failover |
+| [CLI and state](05-cli-command-specification.md) | Commands, security boundaries, operation journal and output |
+| [Installation and lifecycle](10-mongodb-installation-and-management.md) | Compatibility, signed package policy, helper and recovery |
+| [Backup and disaster recovery](14-backup-and-restore.md) | Consistency, off-host storage and restore guarantees |
+| [Monitoring and Discord](28-built-in-monitoring-and-discord-alerts.md) | Connections, metrics, event catalog and enable/disable behavior |
+| [Delivery plan](21-roadmap-and-milestones.md) | Tests, packaging, production gates and future autoscaling |
+| [Evidence and decisions](24-source-register.md) | Dated official sources, package observations and design rationale |
 
 ## Full requirements index
 
 | Product and CLI | Host and runtime | Production and delivery |
 |---|---|---|
-| [01 Product overview](01-product-overview.md) | [08 Server management](08-server-management.md) | [20 Testing strategy](20-testing-strategy.md) |
-| | [09 SSH architecture](09-ssh-architecture.md) | [21 Packaging and distribution](21-packaging-and-distribution.md) |
-| [03 Product scope and requirements](03-product-scope-and-requirements.md) | [10 Remote execution](10-remote-execution-engine.md) | [22 Roadmap and milestones](22-roadmap-and-milestones.md) |
-| [04 Technology stack](04-technology-stack.md) | [11 Installation and lifecycle](11-mongodb-installation-and-management.md) | [23 Risks and mitigations](23-risks-and-mitigations.md) |
-| [05 System architecture](05-system-architecture.md) | [12 MongoDB configuration](12-mongodb-configuration.md) | [24 Open questions and assumptions](24-open-questions-and-assumptions.md) |
-| [06 CLI command specification](06-cli-command-specification.md) | [13 Database and user management](13-database-management.md) | [25 Source register](25-source-register.md) |
-| [07 CLI user experience](07-cli-user-experience.md) | [14 Metrics and monitoring](14-metrics-and-monitoring.md) | [26 Architecture review](26-architecture-review.md) |
-| [27 Standalone database connectivity](27-database-connectivity.md) | [15 Backup and disaster recovery](15-backup-and-restore.md) | [28 Remote management and replica sets](28-remote-management-replica-set-and-recovery.md) |
-| [All Mermaid diagrams and source files](diagrams/README.md) | [16 Logs and diagnostics](16-logs-and-diagnostics.md) | [29 Built-in monitoring and Discord alerts](29-built-in-monitoring-and-discord-alerts.md) |
-| | [17 Local configuration and storage](17-local-configuration-and-storage.md) | [30 Future autoscaling](30-future-autoscaling.md) |
-| | [18 Security architecture](18-security-architecture.md) | [31 Production technology priorities](31-production-technology-priorities.md) |
-| | [19 Reliability and performance](19-reliability-and-performance.md) | |
+| [01 Product overview](01-product-overview.md) | [07 Server management](07-server-management.md) | [19 Testing strategy](19-testing-strategy.md) |
+| [02 Product scope and requirements](02-product-scope-and-requirements.md) | [08 SSH architecture](08-ssh-architecture.md) | [20 Packaging and distribution](20-packaging-and-distribution.md) |
+| [03 Technology stack](03-technology-stack.md) | [09 Remote execution](09-remote-execution-engine.md) | [21 Roadmap and milestones](21-roadmap-and-milestones.md) |
+| [04 System architecture](04-system-architecture.md) | [10 Installation and lifecycle](10-mongodb-installation-and-management.md) | [22 Risks and mitigations](22-risks-and-mitigations.md) |
+| [05 CLI command specification](05-cli-command-specification.md) | [11 MongoDB configuration](11-mongodb-configuration.md) | [23 Open questions and assumptions](23-open-questions-and-assumptions.md) |
+| [06 CLI user experience](06-cli-user-experience.md) | [12 Database and user management](12-database-management.md) | [24 Source register](24-source-register.md) |
+| [26 Standalone database connectivity](26-database-connectivity.md) | [13 Metrics and monitoring](13-metrics-and-monitoring.md) | [25 Architecture review](25-architecture-review.md) |
+| [All Mermaid diagrams and source files](diagrams/README.md) | [14 Backup and disaster recovery](14-backup-and-restore.md) | [27 Remote management and replica sets](27-remote-management-replica-set-and-recovery.md) |
+| | [15 Logs and diagnostics](15-logs-and-diagnostics.md) | [28 Built-in monitoring and Discord alerts](28-built-in-monitoring-and-discord-alerts.md) |
+| | [16 Local configuration and storage](16-local-configuration-and-storage.md) | [29 Future autoscaling](29-future-autoscaling.md) |
+| | [17 Security architecture](17-security-architecture.md) | [30 Production technology priorities](30-production-technology-priorities.md) |
+| | [18 Reliability and performance](18-reliability-and-performance.md) | |
 
 ## Compatibility at a glance · 2026-12-08
 
@@ -42,6 +42,6 @@ See the [requirements summary](../requirements.md) for the release scope and acc
 
 Target `amd64` and `arm64` only. An observed package is not a qualified release. Begin with **Ubuntu 24.04 + MongoDB 8.0 on `amd64`** as the first qualification lane; add each other tuple only after signed APT and VM checks. No patch has been qualified by this documentation review.
 
-**Stack:** Node.js 26 LTS, strict TypeScript, Commander, Zod, `ssh2`, MongoDB Node.js driver, local SQLite, Pino and Vitest. Pin pnpm for development/CI; publish the CLI through the npm registry. Keep Ansible, WireGuard, Prometheus/Grafana and PITR tooling optional or deferred until the criteria in the [delivery plan](22-roadmap-and-milestones.md) are met.
+**Stack:** Node.js 26 LTS, strict TypeScript, Commander, Zod, `ssh2`, MongoDB Node.js driver, local SQLite, Pino and Vitest. Pin pnpm for development/CI; publish the CLI through the npm registry. Keep Ansible, WireGuard, Prometheus/Grafana and PITR tooling optional or deferred until the criteria in the [delivery plan](21-roadmap-and-milestones.md) are met.
 
-**Reading rule:** Chapters 01–27 explain the standalone foundation and shared requirements. Chapters 28–29 specify the production management server, replica-set topology and scheduled monitoring; chapters 30–31 document future additions and optional technology. The command, lifecycle, backup and rollout chapters define the cross-cutting contracts. The architecture review records findings and release gates, not a second design. The design describes planned behavior, not an implemented CLI or a live-tested deployment.
+**Reading rule:** Chapters 01–26 explain the standalone foundation and shared requirements. Chapters 27–28 specify the production management server, replica-set topology and scheduled monitoring; chapters 29–30 document future additions and optional technology. The command, lifecycle, backup and rollout chapters define the cross-cutting contracts. The architecture review records findings and release gates, not a second design. The design describes planned behavior, not an implemented CLI or a live-tested deployment.

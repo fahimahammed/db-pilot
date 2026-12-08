@@ -1,4 +1,4 @@
-# 19 · Reliability and performance
+# 18 · Reliability and performance
 
 One SSH connection per target per CLI invocation; no long-lived pool or daemon. Sequential mutation per host; bounded concurrency up to 4 hosts when a future batch read/diagnostic surface warrants it (initial CLI names one target). Default maximum 4 channels per target including driver/tunnel sockets during a single use case; qualify driver pool and monitoring socket behavior against this budget. Registration and offline commands do not construct SSH clients until needed. Size inventory for 500 hosts and operation history for 10,000 terminal entries without paging CLI startup through the whole database.
 

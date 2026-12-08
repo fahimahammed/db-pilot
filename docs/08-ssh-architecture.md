@@ -1,4 +1,4 @@
-# 09 · SSH architecture
+# 08 · SSH architecture
 
 `adapters/ssh` owns `ssh2.Client`, auth, verification, channel lifecycle, SFTP and MongoDB forwarding. The port exposes sessions to the typed executor; command handlers never reach `exec(string)`. [Connection flow](diagrams/ssh-connection-flow.mmd).
 

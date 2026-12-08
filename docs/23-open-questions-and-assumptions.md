@@ -1,4 +1,4 @@
-# 24 · Open questions and assumptions
+# 23 · Open questions and assumptions
 
 ### Decisions awaiting evidence
 

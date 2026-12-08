@@ -1,4 +1,4 @@
-# 08 · Server management
+# 07 · Server management
 
 Inventory prevents repeated connection entry and wrong-host mistakes. `core/server` resolves aliases, calls a read-only SSH probe, normalizes host facts and commits the validated record after success. [Registration diagram](diagrams/server-registration-flow.mmd).
 
@@ -19,7 +19,7 @@ servers:
       credentialRef: 'keychain:<deployment-id>:operator'
 ```
 
-`mongo` is optional until installation succeeds. `sshAuth` discriminates `agent` and `keyFile`; no passphrase in inventory. Alias `[a-z][a-z0-9-]{0,62}` unique, immutable UUID identity, strict DNS/IP syntax (no URI, newline or flags), SSH port integer 1–65535 and POSIX login name validation. Refuse root for managed operations. Import OpenSSH profile fields at add time per [09](09-ssh-architecture.md), then persist resolved settings so config drift cannot silently retarget an existing alias. Reject duplicate normalized host/port records in the same inventory; do not infer sameness from DNS alone. Remote lock still serializes when different profiles address the same host.
+`mongo` is optional until installation succeeds. `sshAuth` discriminates `agent` and `keyFile`; no passphrase in inventory. Alias `[a-z][a-z0-9-]{0,62}` unique, immutable UUID identity, strict DNS/IP syntax (no URI, newline or flags), SSH port integer 1–65535 and POSIX login name validation. Refuse root for managed operations. Import OpenSSH profile fields at add time per [08](08-ssh-architecture.md), then persist resolved settings so config drift cannot silently retarget an existing alias. Reject duplicate normalized host/port records in the same inventory; do not infer sameness from DNS alone. Remote lock still serializes when different profiles address the same host.
 
 Parse `/etc/os-release` as data, require `ID=ubuntu`, expected `VERSION_ID` and matching codename; never source it. Cross-check `dpkg --print-architecture` with `uname -m`; probe systemd, boot ID, CPU features, memory, mount stats and uptime. `server info` reports timestamp and capabilities. `health` uses available memory/disk+inodes, reboot-required signal and dependency status; default disk warning ≥85%, critical ≥95% on relevant mounts; override local thresholds via typed settings. A permissions error is not empty output. Separate observed host identity, SSH auth and MongoDB readiness in reports.
 

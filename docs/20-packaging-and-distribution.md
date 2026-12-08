@@ -1,4 +1,4 @@
-# 21 · Packaging and distribution
+# 20 · Packaging and distribution
 
 Use pnpm for development and CI, and distribute one scoped package through the npm registry with `bin: { dbpilot: "dist/cli/index.js" }`, a Node shebang and ESM build. Pin pnpm in `package.json` and use that version locally and in CI. Commit `pnpm-lock.yaml` as the project's sole JavaScript lockfile. Scope below is a placeholder until namespace ownership is decided. No postinstall that edits `~/.dbpilot`, performs SSH or provisions hosts. `dbpilot init` writes local state only. Ship admin-provisioned, reviewed helper, operation scripts and timer templates as static versioned assets with checksums; document how an authorized admin verifies and provisions them separately.
 

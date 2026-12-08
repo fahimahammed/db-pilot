@@ -1,4 +1,4 @@
-# Evidence and design decisions
+# 24 · Evidence and design decisions
 
 **Web review: 2026-12-08 UTC.** Verified below means an official source was consulted or package metadata inspected. Proposed behavior and release gates are design decisions, not evidence of a working implementation. No software or MongoDB hosts were installed, and no failover or restore was executed for this review.
 

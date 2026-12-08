@@ -1,4 +1,4 @@
-# 04 · Technology stack
+# 03 · Technology stack
 
 **Verified:** Node.js 26 was Active LTS on 2026-12-08; the upstream schedule lists Active LTS from 2026-10-28, maintenance from 2027-10-20 and EOL 2029-04-30. `node:sqlite` is documented, with release-candidate stability in the v26 API at review. Use only built-in APIs qualified against the chosen minimum patch.
 
@@ -15,4 +15,4 @@
 | Terminal libraries | `@inquirer/prompts` for masked prompts; Chalk for semantic colors; cli-table3 for static tables; lazy-load optional ora for long TTY workflows | Use pure frame renderer for watch; defer Ink (React runtime, useful for multi-pane TUI); skip boxen (decoration only) |
 | pnpm | Project package manager for dependencies, scripts, CI and tarball builds. Distribute the scoped CLI package via the npm registry. | Pin an exact pnpm version using `packageManager` in `package.json`; commit `pnpm-lock.yaml` and use `pnpm install --frozen-lockfile` in CI. |
 
-CI must test Node engine compatibility, license policy, the pnpm lockfile, sensitive-output tests, cold start, and host capability gates. Do not pin dependency majors in the spec without release metadata and smoke evidence. See [sources](25-source-register.md).
+CI must test Node engine compatibility, license policy, the pnpm lockfile, sensitive-output tests, cold start, and host capability gates. Do not pin dependency majors in the spec without release metadata and smoke evidence. See [sources](24-source-register.md).

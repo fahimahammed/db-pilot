@@ -1,4 +1,4 @@
-# 20 · Testing strategy
+# 19 · Testing strategy
 
 Tests verify observable operator guarantees. Use fake clock, transport and db command ports for branching; use real Ubuntu OpenSSH, systemd, APT and MongoDB for transport/package semantics. Disposable VMs with snapshot reset, trusted generated host keys, isolated network, synthetic data and a recorded resource cleanup owner. Containers may cover fast driver tests, but cannot qualify systemd/APT or hardware.
 

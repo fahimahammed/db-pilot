@@ -1,4 +1,4 @@
-# 07 · CLI user experience
+# 06 · CLI user experience
 
 Prefer terse nouns/verbs; help shows prerequisites, required options, examples, default scope, and whether an operation changes production. Error example: `PACKAGE_UNAVAILABLE: Ubuntu 26.04 (arm64) has no eligible MongoDB 8.0 server package. Run dbpilot mongodb compatibility production-01 --version 8.0.` No stacks or raw stdout by default.
 

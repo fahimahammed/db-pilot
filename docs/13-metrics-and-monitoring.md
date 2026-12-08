@@ -1,4 +1,4 @@
-# 14 · Metrics and monitoring
+# 13 · Metrics and monitoring
 
 Collect only requested metrics under `core/metrics`; `adapters/ubuntu` obtains bounded `/proc` snapshots and mount facts in one remote step; `adapters/mongo` issues a version-tested minimal `serverStatus` for `connections`, `opcounters`, memory and process uptime. Request only needed sections where supported and trim before returning. Use separate `clusterMonitor` identity on `admin`; host facts generally need no sudo. `dbStats` uses app/database grants and is on-demand. Service state is `systemctl show`, separate from authenticated Mongo availability.
 
@@ -22,4 +22,4 @@ Disk I/O — unavailable (warming up)   eth0 ↓ 1.2 MiB/s ↑ 0.4 MiB/s
 MongoDB running · 45 connections · 128 opcounters/s · HEALTHY
 ```
 
-Watch renders bounded frames on stdout TTY, emits NDJSON otherwise in JSON mode, and appends text snapshots in non-TTY text mode. Restore cursor and cancel timers/sockets on Ctrl+C. Do not retain standalone watch history by default: 5 s sampling produces 17,280 rows/host/day; ~17 MB/host/day at a hypothetical 1 KB/sample before index overhead. The [built-in monitoring extension](29-built-in-monitoring-and-discord-alerts.md) reuses these probes with slower scheduled sampling, bounded SQLite history, connection checks and optional Discord notifications. Prometheus/time-series storage can serve longer retention or multiple operators later. Test fixtures for deltas, units, resets, skipped intervals, down hosts, permission and width handling.
+Watch renders bounded frames on stdout TTY, emits NDJSON otherwise in JSON mode, and appends text snapshots in non-TTY text mode. Restore cursor and cancel timers/sockets on Ctrl+C. Do not retain standalone watch history by default: 5 s sampling produces 17,280 rows/host/day; ~17 MB/host/day at a hypothetical 1 KB/sample before index overhead. The [built-in monitoring extension](28-built-in-monitoring-and-discord-alerts.md) reuses these probes with slower scheduled sampling, bounded SQLite history, connection checks and optional Discord notifications. Prometheus/time-series storage can serve longer retention or multiple operators later. Test fixtures for deltas, units, resets, skipped intervals, down hosts, permission and width handling.

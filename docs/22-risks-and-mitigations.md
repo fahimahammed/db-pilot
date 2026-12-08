@@ -1,4 +1,4 @@
-# 23 · Risks and mitigations
+# 22 · Risks and mitigations
 
 | Risk | Impact | Mitigation, owner and release signal |
 |---|---|---|

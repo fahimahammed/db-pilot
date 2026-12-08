@@ -1,6 +1,6 @@
 # Full `dbpilot` architecture
 
-This view details the **standalone** CLI, local state, SSH and privilege boundaries, MongoDB traffic, backup data paths and release dependencies. For the remote manager, native replica set, manager-side timers and Discord delivery, see the [production architecture](../28-remote-management-replica-set-and-recovery.md). A host-side backup timer in this standalone drawing is an optional variation; managed production scheduling runs on the manager. See the [architecture review](../26-architecture-review.md) for release gates and the [editable Mermaid file](full-architecture.mmd) for diagram source.
+This view details the **standalone** CLI, local state, SSH and privilege boundaries, MongoDB traffic, backup data paths and release dependencies. For the remote manager, native replica set, manager-side timers and Discord delivery, see the [production architecture](../27-remote-management-replica-set-and-recovery.md). A host-side backup timer in this standalone drawing is an optional variation; managed production scheduling runs on the manager. See the [architecture review](../25-architecture-review.md) for release gates and the [editable Mermaid file](full-architecture.mmd) for diagram source.
 
 ```mermaid
 flowchart TB
@@ -119,6 +119,6 @@ flowchart TB
 ### Reading the diagram
 
 - **Host operations:** The local coordinator plans and journals writes. Read-only SSH commands use fixed probes; privileged changes require the admin-provisioned helper. Receipts record remote state and support reconciliation after interruption.
-- **Database operations:** The local driver sends authenticated BSON through a scoped SSH forward to MongoDB's loopback interface. Application connections are independently provisioned, as discussed in the [review](../26-architecture-review.md#release-blockers).
+- **Database operations:** The local driver sends authenticated BSON through a scoped SSH forward to MongoDB's loopback interface. Application connections are independently provisioned, as discussed in the [review](../25-architecture-review.md#release-blockers).
 - **Backups:** A manual backup can encrypt on the operator machine or store encrypted artifacts on the host. The systemd timer invokes a one-shot dump with its own identity. Restore decryption stays on the operator machine; archive contents travel over verified SSH into the remote restore tool.
 - **Release path:** pnpm, tests and qualification VMs build the CLI and provide compatibility evidence. The npm registry distributes the CLI; APT repositories supply server packages. Neither is a hosted runtime control plane.
