@@ -7,5 +7,6 @@ source/
 *.pyc
 build/
 dist/
+node_modules/
 command.sh
 implementation-plan/
