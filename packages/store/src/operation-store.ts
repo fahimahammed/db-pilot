@@ -1,0 +1,138 @@
+import {
+  canTransition,
+  ClusterBusyError,
+  type NewOperation,
+  type OperationRecord,
+  type OperationStatus,
+  type OperationStore,
+  type StepStatus,
+} from '@dbpilot/core';
+import BetterSqlite3 from 'better-sqlite3';
+import type { Database } from './database.ts';
+
+interface OperationRow {
+  id: string;
+  cluster_id: string;
+  type: string;
+  status: OperationStatus;
+  requested_by: string;
+  error: string | null;
+}
+
+export class SqliteOperationStore implements OperationStore {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
+  create(op: NewOperation): void {
+    this.#write(() => {
+      const now = new Date().toISOString();
+      this.#db
+        .prepare(
+          `INSERT INTO operations (id, cluster_id, type, status, requested_by, created_at, updated_at)
+           VALUES (?, ?, ?, 'planned', ?, ?, ?)`,
+        )
+        .run(op.id, op.clusterId, op.type, op.requestedBy, now, now);
+      const addStep = this.#db.prepare(
+        "INSERT INTO operation_steps (operation_id, position, key, status) VALUES (?, ?, ?, 'pending')",
+      );
+      op.stepKeys.forEach((key, position) => addStep.run(op.id, position, key));
+    });
+  }
+
+  get(id: string): OperationRecord {
+    return this.#write(() => {
+      const row = this.#row(id);
+      const steps = this.#db
+        .prepare('SELECT key, status FROM operation_steps WHERE operation_id = ? ORDER BY position')
+        .all(id) as { key: string; status: StepStatus }[];
+      return {
+        id: row.id,
+        clusterId: row.cluster_id,
+        type: row.type,
+        status: row.status,
+        requestedBy: row.requested_by,
+        error: row.error,
+        steps,
+      };
+    });
+  }
+
+  setStatus(id: string, to: OperationStatus, error?: string): void {
+    this.#write(() => {
+      const row = this.#row(id);
+      if (!canTransition(row.status, to)) {
+        throw new Error(`Operation ${id} cannot change from ${row.status} to ${to}`);
+      }
+      try {
+        this.#db
+          .prepare('UPDATE operations SET status = ?, error = ?, updated_at = ? WHERE id = ?')
+          .run(to, to === 'running' ? null : (error ?? row.error), new Date().toISOString(), id);
+      } catch (cause) {
+        // The index one_active_operation is the cluster lock.
+        if (cause instanceof BetterSqlite3.SqliteError && cause.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+          throw new ClusterBusyError(`Cluster ${row.cluster_id} already has an active operation`, {
+            cause,
+          });
+        }
+        throw cause;
+      }
+    });
+  }
+
+  setStep(id: string, key: string, status: StepStatus): void {
+    this.#write(() => {
+      const { changes } = this.#db
+        .prepare('UPDATE operation_steps SET status = ? WHERE operation_id = ? AND key = ?')
+        .run(status, id, key);
+      if (changes === 0) throw new Error(`Step ${key} of operation ${id} not found`);
+    });
+  }
+
+  /** Call only while holding the controller lease, or it interrupts another controller's work. */
+  markInterrupted(): string[] {
+    return this.#write(
+      () =>
+        this.#db
+          .prepare(
+            "UPDATE operations SET status = 'unknown', updated_at = ? WHERE status = 'running' RETURNING id",
+          )
+          .pluck()
+          .all(new Date().toISOString()) as string[],
+    );
+  }
+
+  /** Takes the lease, or renews it for the same owner. */
+  acquireLease(owner: string, nowMs: number, ttlMs: number): boolean {
+    return this.#write(() => {
+      const { changes } = this.#db
+        .prepare(
+          `INSERT INTO controller_lease (id, owner, expires_at) VALUES (1, @owner, @expiresAt)
+           ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, expires_at = excluded.expires_at
+           WHERE controller_lease.owner = excluded.owner OR controller_lease.expires_at <= @nowMs`,
+        )
+        .run({ owner, nowMs, expiresAt: nowMs + ttlMs });
+      return changes === 1;
+    });
+  }
+
+  releaseLease(owner: string): void {
+    this.#write(() => {
+      this.#db.prepare('DELETE FROM controller_lease WHERE owner = ?').run(owner);
+    });
+  }
+
+  #row(id: string): OperationRow {
+    const row = this.#db.prepare('SELECT * FROM operations WHERE id = ?').get(id) as
+      | OperationRow
+      | undefined;
+    if (!row) throw new Error(`Operation ${id} not found`);
+    return row;
+  }
+
+  #write<T>(work: () => T): T {
+    return this.#db.transaction(work).immediate();
+  }
+}
