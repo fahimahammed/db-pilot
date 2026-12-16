@@ -7,7 +7,7 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | *Target*, slice 0A from source, Phase 4 packaged |
+| D. Run dbpilot on the control VPS | Adding and checking servers works from source. The rest is *target* |
 | E. Create your first database | *Target*, Phase 1 and 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.

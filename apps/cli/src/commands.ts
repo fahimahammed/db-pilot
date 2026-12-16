@@ -32,6 +32,8 @@ export function serverAdd(deps: CliDeps, input: AddInput): Promise<number> {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) {
       throw new Error('The name must start with a letter and use only a-z, 0-9 and "-" (at most 32).');
     }
+    if (!/^[A-Za-z0-9.:_%-]+$/.test(host)) throw new Error('Enter an IP address or host name.');
+    if (!/^[\w.-]+$/.test(username)) throw new Error('Enter the login user of the server.');
     const port = /^\d+$/.test(input.port) ? Number(input.port) : 0;
     if (port < 1 || port > 65535) throw new Error('The port must be a number from 1 to 65535.');
     if (deps.servers.list().some((s) => s.name === name)) {
@@ -88,11 +90,16 @@ function readPrivateKey(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
+/** Servers can put text in errors. Control characters could rewrite what the user sees. */
+function safeText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').slice(0, 1000);
+}
+
 async function reportErrors(deps: CliDeps, work: () => Promise<number>): Promise<number> {
   try {
     return await work();
   } catch (error) {
-    deps.print(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    deps.print(`Error: ${safeText(error instanceof Error ? error.message : String(error))}`);
     if (error instanceof HostKeyMismatchError) {
       deps.print(
         "The server's host key changed, so dbpilot did not log in. Someone may be intercepting the connection, or the server was reinstalled. Compare the fingerprint in your provider's console before you trust it.",

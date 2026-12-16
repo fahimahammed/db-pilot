@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 
@@ -30,7 +30,12 @@ const MIGRATIONS: readonly string[] = [
 
 export function openDatabase(dataDir: string): Database {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  chmodSync(dataDir, 0o700);
+  // Do not change an existing folder: other people may be using it.
+  if ((statSync(dataDir).mode & 0o077) !== 0) {
+    throw new Error(
+      `Other users can open ${dataDir}. Use a folder only for dbpilot, then run: chmod 700 ${dataDir}`,
+    );
+  }
   const file = join(dataDir, 'dbpilot.db');
   // Create the file privately first. SQLite copies its mode to the -wal and -shm files.
   closeSync(openSync(file, 'a', 0o600));

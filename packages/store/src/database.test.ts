@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -56,4 +56,10 @@ test('an expired lease does not block migrations', () => {
   db.prepare("INSERT INTO controller_lease VALUES (1, 'A', 1000)").run();
   expect(() => assertNoLiveLease(db, 999)).toThrow(/another controller is running/);
   expect(() => assertNoLiveLease(db, 1000)).not.toThrow();
+});
+
+test('refuses a folder that other users can open, and leaves it unchanged', () => {
+  mkdirSync(dir);
+  expect(() => openDatabase(dir)).toThrow(/chmod 700/);
+  expect(statSync(dir).mode & 0o777).toBe(0o755);
 });

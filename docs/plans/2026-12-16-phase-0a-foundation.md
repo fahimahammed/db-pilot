@@ -304,7 +304,9 @@ export function runOperation(
 | `refuses steps that do not match the stored plan` | Stored `a, b`, given `a, c` | Rejects with `/plan/`, and nothing runs |
 
 - [ ] **Step 2: Run** `pnpm test runner`. Expected: FAIL.
-- [ ] **Step 3: Implement `runOperation`** with this algorithm:
+- [ ] **Step 3: Implement `runOperation`** with this algorithm.
+
+> **Changed after review:** the code sets `running` **first**, so a second resume is refused before it can change anything. It then checks every step stored as `running` or `failed` before running it. The results in the table above are unchanged. `setStep` works only while the operation is `running`.
 
 ```text
 verify step keys equal the stored keys, in order
@@ -399,7 +401,8 @@ Commands are constants and take no user input:
 | Architecture, kernel | `uname -m`, `uname -r` |
 | AVX | `grep -c -w avx /proc/cpuinfo` (exit code 1 means none) |
 | Memory | `cat /proc/meminfo`, field `MemTotal` |
-| Disk, filesystem | `df -PT -BG /var/lib` |
+| Kernels that can start after a reboot | `ls -1 /boot`, names `vmlinuz-*`. Any kernel in the unsafe range blocks |
+| Disk, filesystem | `df -PT -BM /var/lib/mongodb 2>/dev/null \|\| df -PT -BM /var/lib` |
 | Clock | `timedatectl show -p NTPSynchronized --value` |
 | MongoDB present | `command -v mongod` |
 | Sudo | `sudo -n true` |

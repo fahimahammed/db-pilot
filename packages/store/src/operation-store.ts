@@ -63,6 +63,9 @@ export class SqliteOperationStore implements OperationStore {
   setStatus(id: string, to: OperationStatus, error?: string): void {
     this.#write(() => {
       const row = this.#row(id);
+      if (row.status === 'running' && to === 'running') {
+        throw new ClusterBusyError(`Operation ${id} is already running`);
+      }
       if (!canTransition(row.status, to)) {
         throw new Error(`Operation ${id} cannot change from ${row.status} to ${to}`);
       }
@@ -82,8 +85,13 @@ export class SqliteOperationStore implements OperationStore {
     });
   }
 
+  /** Refused unless the operation is running, so a late writer cannot change its record. */
   setStep(id: string, key: string, status: StepStatus): void {
     this.#write(() => {
+      const operation = this.#row(id);
+      if (operation.status !== 'running') {
+        throw new Error(`Operation ${id} is ${operation.status}, so its steps cannot change`);
+      }
       const { changes } = this.#db
         .prepare('UPDATE operation_steps SET status = ? WHERE operation_id = ? AND key = ?')
         .run(status, id, key);

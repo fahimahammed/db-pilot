@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ConnectionLostError, type OperationStatus, type StepStatus } from './operation.ts';
+import { ClusterBusyError, ConnectionLostError, type OperationStatus, type StepStatus } from './operation.ts';
 import { runOperation, type Step } from './runner.ts';
 import { MemoryOperationStore } from './testing.ts';
 
@@ -45,8 +45,11 @@ const PATHS: Partial<Record<OperationStatus, OperationStatus[]>> = {
 };
 function stored(status: OperationStatus, steps: Record<string, StepStatus>): void {
   store.create({ id: '1', clusterId: 'c1', type: 't', requestedBy: 'me', stepKeys: Object.keys(steps) });
-  for (const to of PATHS[status] ?? []) store.setStatus('1', to);
-  for (const [key, value] of Object.entries(steps)) store.setStep('1', key, value);
+  for (const to of PATHS[status] ?? []) {
+    store.setStatus('1', to);
+    if (to !== 'running') continue;
+    for (const [key, value] of Object.entries(steps)) store.setStep('1', key, value);
+  }
 }
 const go = (steps: Step[], secrets: string[] = []) => runOperation(store, '1', steps, secrets);
 const stepStatuses = () => store.get('1').steps.map((s) => s.status);
@@ -177,4 +180,33 @@ test('refuses steps that do not match the stored plan', async () => {
   await expect(go([a, fakeStep('c')])).rejects.toThrow(/plan/);
   expect(a.runs).toBe(0);
   expect(store.get('1').status).toBe('planned');
+});
+
+test.each(['unknown', 'needs_operator', 'failed'] as const)(
+  'a second resume of the same %s operation is refused and changes nothing',
+  async (status) => {
+    stored(status, { a: status === 'failed' ? 'failed' : 'running' });
+    let finishCheck = (_: Check) => {};
+    const first = fakeStep('a');
+    first.check = () => new Promise((resolve) => { finishCheck = resolve; });
+    const firstRun = go([first]);
+    const second = fakeStep('a', { checks: ['not_done', 'done'] });
+    const before = stepStatuses();
+    await expect(go([second])).rejects.toThrow(ClusterBusyError);
+    expect(second.runs).toBe(0);
+    expect(stepStatuses()).toEqual(before);
+    finishCheck('done');
+    expect(await firstRun).toBe('succeeded');
+  },
+);
+
+test('a stop during the check of a resume is checked again next time', async () => {
+  stored('unknown', { a: 'running' });
+  const stopped = fakeStep('a');
+  stopped.check = () => new Promise(() => {});
+  void go([stopped]);
+  store.markInterrupted();
+  const a = fakeStep('a', { checks: ['done'] });
+  expect(await go([a])).toBe('succeeded');
+  expect(a.runs).toBe(0);
 });

@@ -79,12 +79,28 @@ test('running again clears the old error', () => {
 });
 test('missing operations and steps are errors', () => {
   store.create(newOp('1', 'c1'));
+  store.setStatus('1', 'running');
   expect(() => store.get('nope')).toThrow(/not found/);
   expect(() => store.setStatus('nope', 'running')).toThrow(/not found/);
   expect(() => store.setStep('1', 'nope', 'done')).toThrow(/not found/);
 });
 test('setStep changes only the named step', () => {
   store.create(newOp('1', 'c1'));
+  store.setStatus('1', 'running');
   store.setStep('1', 'b', 'done');
   expect(store.get('1').steps.map((s) => s.status)).toEqual(['pending', 'done']);
+});
+test('starting an operation that is already running is refused as busy', () => {
+  store.create(newOp('1', 'c1'));
+  store.setStatus('1', 'running');
+  expect(() => store.setStatus('1', 'running')).toThrow(ClusterBusyError);
+});
+test('steps can change only while the operation is running', () => {
+  store.create(newOp('1', 'c1'));
+  expect(() => store.setStep('1', 'a', 'done')).toThrow(/planned/);
+  store.setStatus('1', 'running');
+  store.setStep('1', 'a', 'running');
+  store.markInterrupted();
+  expect(() => store.setStep('1', 'a', 'pending')).toThrow(/unknown/);
+  expect(store.get('1').steps[0]?.status).toBe('running');
 });

@@ -28,10 +28,11 @@ interface Step {
 | `check()` right after `run()` is `not_done` | Step and operation `failed` | Lock released. A person may retry |
 | `check()` right after `run()` is `unsure` | Operation `needs_operator`, step stays `running` | Stop. A person decides |
 | Connection lost or timeout | Operation `unknown`, step stays `running` | Wait for resume |
+| Resume starts | Operation `running`, saved **before** any check | A second resume is refused. Steps change only while `running` |
 | Resume, `check()` is `done` | Step `done` | Next step. Do **not** run again |
-| Resume, `not_done` | Step `pending` | Run it |
+| Resume, `not_done` | Step `running` | Run it |
 | Resume, `unsure` | Operation `needs_operator` | Stop. A person decides |
-| Resume, server unreachable | Stay `unknown` | Try later |
+| Resume, server unreachable | Back to `unknown` or `needs_operator` | Try later |
 
 `unsure` is a normal answer. Use it when the state is half-finished, a process is still working, or someone else may have changed things.
 

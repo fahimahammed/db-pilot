@@ -50,28 +50,20 @@ export async function runOperation(
     return status;
   };
 
-  if (before.status === 'unknown' || before.status === 'needs_operator') {
-    for (const [i, step] of steps.entries()) {
-      if (before.steps[i]?.status !== 'running') continue;
-      const result = await check(step);
-      if (result.answer === 'lost') return before.status;
-      if (result.answer === 'unsure') {
-        if (before.status === 'unknown') store.setStatus(id, 'needs_operator', result.message);
-        return 'needs_operator';
-      }
-      store.setStep(id, step.key, result.answer === 'done' ? 'done' : 'pending');
-    }
-  }
-
+  // Claim the operation before anything else, so a second resume is refused here.
   store.setStatus(id, 'running');
   const saved = new Map(store.get(id).steps.map((s) => [s.key, s.status]));
 
   for (const step of steps) {
     if (saved.get(step.key) === 'done') continue;
 
-    if (saved.get(step.key) === 'failed') {
+    // This step may have run before, so look first. Its status stays as it is until we know.
+    if (saved.get(step.key) !== 'pending') {
       const result = await check(step);
-      if (result.answer === 'lost') return stop('unknown', result.message);
+      if (result.answer === 'lost') {
+        const undecided = before.status === 'needs_operator' ? 'needs_operator' : 'unknown';
+        return stop(undecided, result.message);
+      }
       if (result.answer === 'unsure') return stop('needs_operator', result.message);
       if (result.answer === 'done') {
         store.setStep(id, step.key, 'done');

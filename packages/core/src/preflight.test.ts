@@ -3,7 +3,8 @@ import type { RemoteSession } from './ports.ts';
 import { collectFacts, evaluatePreflight, type HostFacts } from './preflight.ts';
 
 const good: HostFacts = {
-  osId: 'ubuntu', osVersion: '24.04', arch: 'x86_64', kernel: '6.8.0-50-generic', hasAvx: true,
+  osId: 'ubuntu', osVersion: '24.04', arch: 'x86_64', kernel: '6.8.0-50-generic',
+  installedKernels: ['6.8.0-49-generic', '6.8.0-50-generic'], hasAvx: true,
   memoryMb: 4096, diskFreeGb: 40, filesystem: 'xfs',
   clockSynced: true, mongoInstalled: false, sudoWorks: true,
 };
@@ -21,6 +22,7 @@ test.each([
   [{ kernel: '7.0.0-1021-aws' }, 'kernel', 'block'],
   [{ kernel: '7.0.13' }, 'kernel', 'block'],
   [{ kernel: 'strange' }, 'kernel', 'block'],
+  [{ installedKernels: ['6.8.0-50-generic', '7.0.0-14-generic'] }, 'next-kernel', 'block'],
   [{ memoryMb: 1899 }, 'memory', 'block'],
   [{ memoryMb: 1900 }, 'memory', 'warn'],
   [{ memoryMb: 3799 }, 'memory', 'warn'],
@@ -54,10 +56,13 @@ const ubuntu: Record<string, Answer> = {
   },
   'uname -m': { stdout: 'x86_64\n' },
   'uname -r': { stdout: '6.8.0-50-generic\n' },
+  'ls -1 /boot': {
+    stdout: 'config-6.8.0-50-generic\ngrub\nvmlinuz\nvmlinuz-6.8.0-49-generic\nvmlinuz-6.8.0-50-generic\nvmlinuz.old\n',
+  },
   'grep -c -w avx /proc/cpuinfo': { stdout: '2\n' },
   'cat /proc/meminfo': { stdout: 'MemTotal:        4194304 kB\nMemFree:          100000 kB\n' },
-  'df -PT -BG /var/lib': {
-    stdout: 'Filesystem     Type 1073741824-blocks  Used Available Capacity Mounted on\n/dev/vdb1      xfs                50G   10G       40G      20% /var/lib\n',
+  'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib': {
+    stdout: 'Filesystem     Type 1048576-blocks  Used Available Capacity Mounted on\n/dev/vdb1      xfs           51200M 10240M   40960M      20% /var/lib/mongodb\n',
   },
   'timedatectl show -p NTPSynchronized --value': { stdout: 'yes\n' },
   'command -v mongod': { code: 1 },
@@ -91,9 +96,10 @@ const REQUIRED = [
   ['cat /etc/os-release', 'operating system'],
   ['uname -m', 'architecture'],
   ['uname -r', 'kernel'],
+  ['ls -1 /boot', 'installed kernels'],
   ['grep -c -w avx /proc/cpuinfo', 'AVX'],
   ['cat /proc/meminfo', 'memory'],
-  ['df -PT -BG /var/lib', 'disk'],
+  ['df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib', 'disk'],
   ['timedatectl show -p NTPSynchronized --value', 'clock'],
 ] as const;
 test.each(REQUIRED)('empty output fails clearly: %s', async (command, fact) =>
@@ -102,12 +108,21 @@ test.each(REQUIRED)('empty output fails clearly: %s', async (command, fact) =>
 test.each(REQUIRED)('strange output fails clearly: %s', async (command, fact) =>
   expect(collectFacts(session({ [command]: { stdout: 'Welcome to\nmy server\n' } }))).rejects.toThrow(
     new RegExp(`could not read.*${fact}`, 'i')));
+test('free space is rounded down', async () => {
+  const stdout = 'h\n/dev/vda1 xfs 51200M 10M 10239M 20% /\n';
+  const command = 'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib';
+  expect((await collectFacts(session({ [command]: { stdout } }))).diskFreeGb).toBe(9);
+});
 test('a failed command is not trusted, whatever it printed', async () =>
   expect(collectFacts(session({ 'uname -m': { code: 2, stdout: 'x86_64\n' } }))).rejects.toThrow(
     /could not read.*architecture/i));
 test.each([
   ['uname -r', '6.8.0\u001b[2J\n'],
   ['uname -m', 'x86_64\u001b[2J\n'],
-  ['df -PT -BG /var/lib', '/dev/vdb1 xfs\u001b[2J 50G 10G 40G 20% /var/lib\n'],
+  ['df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib', '/dev/vdb1 xfs\u001b[2J 50M 10M 40M 20% /var/lib\n'],
 ])('terminal control characters are refused: %s', async (command, stdout) =>
   expect(collectFacts(session({ [command]: { stdout } }))).rejects.toThrow(/could not read/i));
+test('a running bad kernel is reported once', () => {
+  const kernel = '7.0.0-1021-aws';
+  expect(evaluatePreflight({ ...good, kernel, installedKernels: [kernel] }).map((f) => f.code)).toEqual(['kernel']);
+});

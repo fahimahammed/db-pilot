@@ -32,6 +32,9 @@ export class MemoryOperationStore implements OperationStore {
 
   setStatus(id: string, to: OperationStatus, error?: string): void {
     const op = this.#find(id);
+    if (op.status === 'running' && to === 'running') {
+      throw new ClusterBusyError(`Operation ${id} is already running`);
+    }
     if (!canTransition(op.status, to)) {
       throw new Error(`Operation ${id} cannot change from ${op.status} to ${to}`);
     }
@@ -44,7 +47,11 @@ export class MemoryOperationStore implements OperationStore {
   }
 
   setStep(id: string, key: string, status: StepStatus): void {
-    const step = this.#find(id).steps.find((s) => s.key === key);
+    const op = this.#find(id);
+    if (op.status !== 'running') {
+      throw new Error(`Operation ${id} is ${op.status}, so its steps cannot change`);
+    }
+    const step = op.steps.find((s) => s.key === key);
     if (!step) throw new Error(`Step ${key} of operation ${id} not found`);
     step.status = status;
   }

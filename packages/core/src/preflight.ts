@@ -5,6 +5,8 @@ export interface HostFacts {
   osVersion: string;
   arch: string;
   kernel: string;
+  /** Any of these can start after the next reboot. */
+  installedKernels: readonly string[];
   hasAvx: boolean;
   memoryMb: number;
   diskFreeGb: number;
@@ -45,13 +47,19 @@ export async function collectFacts(session: RemoteSession): Promise<HostFacts> {
   const [osVersion = ''] = await read('operating system version', osRelease, /^VERSION_ID="?([\w.-]+)"?$/m);
   const [arch = ''] = await read('architecture', 'uname -m', /^([\w-]+)$/);
   const [kernel = ''] = await read('kernel', 'uname -r', /^([\w.+~-]+)$/);
+  const boot = await run('ls -1 /boot');
+  const installedKernels = [...boot.stdout.matchAll(/^vmlinuz-([\w.+~-]+)$/gm)].map((m) => m[1] ?? '');
+  if (boot.code !== 0 || installedKernels.length === 0) {
+    throw new Error(`Could not read the installed kernels (command: ls -1 /boot, exit code ${boot.code})`);
+  }
   // grep exits with 1 when it counts zero lines.
   const [avxCount] = await read('AVX support', 'grep -c -w avx /proc/cpuinfo', /^(\d+)$/, [0, 1]);
   const [memoryKb] = await read('memory', 'cat /proc/meminfo', /^MemTotal:\s+(\d+) kB$/m);
   const [filesystem = '', diskFree] = await read(
     'disk',
-    'df -PT -BG /var/lib',
-    /^\S+\s+([\w.-]+)\s+\d+G\s+\d+G\s+(\d+)G\s+\d+%\s+\/.*$/m,
+    // A data volume is mounted on /var/lib/mongodb, if there is one.
+    'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib',
+    /^\S+\s+([\w.-]+)\s+\d+M\s+\d+M\s+(\d+)M\s+\d+%\s+\/.*$/m,
   );
   const [synced] = await read(
     'clock status',
@@ -64,9 +72,10 @@ export async function collectFacts(session: RemoteSession): Promise<HostFacts> {
     osVersion,
     arch,
     kernel,
+    installedKernels,
     hasAvx: Number(avxCount) > 0,
     memoryMb: Math.floor(Number(memoryKb) / 1024),
-    diskFreeGb: Number(diskFree),
+    diskFreeGb: Math.floor(Number(diskFree) / 1024),
     filesystem,
     clockSynced: synced === 'yes',
     mongoInstalled: await succeeds('command -v mongod'),
@@ -94,6 +103,13 @@ export function evaluatePreflight(facts: HostFacts): Finding[] {
 
   const kernelProblem = checkKernel(facts.kernel);
   if (kernelProblem) block('kernel', kernelProblem);
+  const unsafe = facts.installedKernels.filter((k) => k !== facts.kernel && checkKernel(k));
+  if (unsafe.length > 0) {
+    block(
+      'next-kernel',
+      `Kernel ${unsafe.join(', ')} is installed and may start after a reboot, but MongoDB can crash on it. Remove it and keep kernel 6.8. Step 3 of docs/08-aws-ec2-testing.md shows how.`,
+    );
+  }
 
   // Written as "not at least", so a value that is not a number also blocks.
   if (!(facts.memoryMb >= 1900)) {
@@ -103,13 +119,13 @@ export function evaluatePreflight(facts: HostFacts): Finding[] {
   }
 
   if (!(facts.diskFreeGb >= 10)) {
-    block('disk', `/var/lib has ${facts.diskFreeGb} GB free. Free up space or add a disk to reach at least 10 GB.`);
+    block('disk', `The data disk has ${facts.diskFreeGb} GB free. Free up space or add a disk to reach at least 10 GB.`);
   }
 
   if (facts.filesystem === 'ext4') {
-    warn('filesystem', '/var/lib is on ext4. Use an XFS volume for production.');
+    warn('filesystem', 'The data disk uses ext4. Use an XFS volume mounted on /var/lib/mongodb for production.');
   } else if (facts.filesystem !== 'xfs') {
-    block('filesystem', `/var/lib is on ${facts.filesystem}, which is not supported. Use an XFS volume.`);
+    block('filesystem', `The data disk uses ${facts.filesystem}, which is not supported. Use an XFS volume.`);
   }
 
   if (!facts.clockSynced) {

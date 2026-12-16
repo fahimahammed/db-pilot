@@ -13,7 +13,8 @@ const OUTPUT: Record<string, string> = {
   'uname -r': '6.8.0-50-generic\n',
   'grep -c -w avx /proc/cpuinfo': '2\n',
   'cat /proc/meminfo': 'MemTotal: 4194304 kB\n',
-  'df -PT -BG /var/lib': 'header\n/dev/vdb1 xfs 50G 10G 40G 20% /var/lib\n',
+  'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib': 'header\n/dev/vdb1 xfs 51200M 10240M 40960M 20% /var/lib\n',
+  'ls -1 /boot': 'vmlinuz-6.8.0-50-generic\n',
   'timedatectl show -p NTPSynchronized --value': 'yes\n',
 };
 
@@ -178,4 +179,19 @@ test('the private key is never stored or printed', async () => {
   for (const file of files) {
     expect(readFileSync(join(dataDir, file)).includes(KEY)).toBe(false);
   }
+});
+
+test.each([{ host: '' }, { host: 'a b' }, { user: '' }])('add refuses %o', async (change) => {
+  expect(await serverAdd(deps, input(change))).toBe(1);
+  expect(calls).toEqual([]);
+});
+
+test('text from a server cannot control the terminal', async () => {
+  deps.scanHostKey = async () => {
+    throw new Error(`bye\u001b[2J\r\nHost key: FAKE\u009b1m\u202e${'x'.repeat(5000)}`);
+  };
+  expect(await serverAdd(deps, input())).toBe(1);
+  expect(output).toHaveLength(1);
+  expect(printed()).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+  expect(printed().length).toBeLessThan(1100);
 });
