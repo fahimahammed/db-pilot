@@ -41,6 +41,7 @@ beforeEach(() => {
       return { code, stdout: remote[command] ?? '', stderr: '' };
     },
     close: () => { calls.push('close'); },
+    forward: async () => { throw new Error('not expected'); },
   };
   deps = {
     servers: new ServerStore(db),

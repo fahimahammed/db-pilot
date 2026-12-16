@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import type { NewOperation, OperationRecord, OperationStatus, StepStatus } from './operation.ts';
 
 export interface OperationStore {
@@ -13,9 +14,12 @@ export interface OperationStore {
 }
 
 export interface RemoteSession {
+  /** Secrets belong in `stdin`, never in the command. */
   exec(
     command: string,
-    opts: { timeoutMs: number },
+    opts: { timeoutMs: number; stdin?: string | Uint8Array | Readable },
   ): Promise<{ code: number; stdout: string; stderr: string }>;
+  /** Opens a port on this computer that leads to `127.0.0.1:remotePort` on the server. */
+  forward(remotePort: number): Promise<{ port: number; close(): void }>;
   close(): void;
 }

@@ -1,0 +1,13 @@
+{
+  "name": "@dbpilot/cluster",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@dbpilot/core": "workspace:*",
+    "@dbpilot/ssh": "workspace:*",
+    "@dbpilot/store": "workspace:*",
+    "mongodb": "7.10.0"
+  }
+}

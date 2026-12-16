@@ -33,6 +33,7 @@ beforeEach(async () => {
       code: command === 'command -v mongod' ? 1 : 0, stdout: remote[command] ?? '', stderr: '',
     }),
     close: () => { calls.push('close'); },
+    forward: async () => { throw new Error('not expected'); },
   };
   t = await testApp({
     ssh: {

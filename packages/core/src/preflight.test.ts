@@ -77,6 +77,7 @@ function session(changes: Record<string, Answer> = {}): RemoteSession {
       return { code: 0, stdout: '', stderr: '', ...answer };
     },
     close() {},
+    forward: async () => { throw new Error('not expected'); },
   };
 }
 

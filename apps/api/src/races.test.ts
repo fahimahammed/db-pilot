@@ -67,7 +67,7 @@ test.each(['removed', 'made a viewer'])('a server is not saved when its owner is
   const app = await testApp({
     ssh: {
       scanHostKey: async () => '',
-      openSsh: async () => { during(); return { exec: async () => { throw new Error(); }, close() {} }; },
+      openSsh: async () => { during(); return { exec: async () => { throw new Error(); }, close() {}, forward: async () => { throw new Error('not expected'); } }; },
     },
   });
   const owner = app.user('owner');

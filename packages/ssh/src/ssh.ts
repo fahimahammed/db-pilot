@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { type AddressInfo, createServer, type Socket } from 'node:net';
+import { Readable } from 'node:stream';
 import { ConnectionLostError, HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
 import ssh2, { type ConnectConfig } from 'ssh2';
 
@@ -82,6 +84,9 @@ function connect(
     client.connect({
       ...config,
       readyTimeout: CONNECT_TIMEOUT_MS,
+      // Long commands say nothing for minutes. This keeps the connection open, and notices when it is gone.
+      keepaliveInterval: 15_000,
+      keepaliveCountMax: 4,
       algorithms: { serverHostKey: ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'rsa-sha2-512'] },
       hostVerifier: (key: Buffer) => acceptKey(fingerprint(key)),
     });
@@ -97,7 +102,7 @@ class SshSession implements RemoteSession {
 
   exec(
     command: string,
-    { timeoutMs }: { timeoutMs: number },
+    { timeoutMs, stdin }: { timeoutMs: number; stdin?: string | Uint8Array | Readable },
   ): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve, reject) => {
       const onClose = (): void => lost('the connection closed');
@@ -145,11 +150,51 @@ class SshSession implements RemoteSession {
               lost('the command ended without an exit code');
             }
           });
+          // A command may stop before it has read everything. Its exit code tells more than this error.
+          channel.on('error', () => {});
+          if (stdin instanceof Readable) {
+            stdin.once('error', (problem) => abandon(`the input failed: ${problem.message}`));
+            channel.once('close', () => stdin.destroy());
+            stdin.pipe(channel);
+          } else {
+            channel.end(stdin);
+          }
         });
       } catch (error) {
         lost('the connection is already closed', error);
       }
     });
+  }
+
+  async forward(remotePort: number): Promise<{ port: number; close(): void }> {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => {});
+      socket.once('close', () => sockets.delete(socket));
+      try {
+        this.#client.forwardOut('127.0.0.1', socket.remotePort ?? 0, '127.0.0.1', remotePort, (error, channel) => {
+          if (error) return socket.destroy();
+          channel.on('error', () => socket.destroy());
+          channel.once('close', () => socket.destroy());
+          socket.once('close', () => channel.destroy());
+          socket.pipe(channel).pipe(socket);
+        });
+      } catch {
+        socket.destroy();
+      }
+    });
+    const close = (): void => {
+      server.close();
+      for (const socket of sockets) socket.destroy();
+    };
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      // Only programs on this computer can connect, and MongoDB still asks them to log in.
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    this.#client.once('close', close);
+    return { port: (server.address() as AddressInfo).port, close };
   }
 
   close(): void {

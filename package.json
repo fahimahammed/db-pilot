@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.18.0",
-  "engines": { "node": ">=26 <27" },
+  "engines": {
+    "node": ">=26 <27"
+  },
   "scripts": {
-    "build": "pnpm --filter @dbpilot/web build",
-    "test": "vitest run",
+    "build": "pnpm --filter @dbpilot/web build && node scripts/build-helper.ts",
+    "test": "vitest run && node scripts/build-helper.ts test",
     "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test",
     "browser:install": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright install --only-shell chromium",
     "typecheck": "tsc -p . && tsc -p apps/web",

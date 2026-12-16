@@ -1,4 +1,5 @@
-import { type AddressInfo, createServer, type Server as TcpServer, type Socket } from 'node:net';
+import { Readable } from 'node:stream';
+import { type AddressInfo, connect, createServer, type Server as TcpServer, type Socket } from 'node:net';
 import { ConnectionLostError, HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
 import ssh2, { type Connection, type ServerChannel } from 'ssh2';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -25,6 +26,12 @@ const commands: Record<string, Handler> = {
   drop: (_c, client) => { socketOf(client).destroy(); },
   killed: (c) => { c.exit('KILL'); c.end(); },
   huge: (c) => { c.write(Buffer.alloc(2 * 1024 * 1024, 'x')); },
+  cat: (c) => {
+    c.on('data', (chunk: Buffer) => c.write(chunk));
+    c.on('end', () => { c.exit(0); c.end(); });
+  },
+  // Answers without reading, like a program that stops at once.
+  deaf: (c) => { c.exit(1); c.close(); },
   split: (c) => {
     const bytes = Buffer.from('é');
     c.write(bytes.subarray(0, 1));
@@ -50,6 +57,14 @@ beforeEach(async () => {
         ctx.method === 'publickey' && ctx.key.data.equals(publicBlob(userKey.public));
       if (allowed) ctx.accept();
       else ctx.reject(['publickey']);
+    });
+    client.on('request', (_accept, reject) => reject?.());
+    client.on('tcpip', (accept, reject, info) => {
+      if (info.destIP !== '127.0.0.1' || info.destPort !== 27017) return reject();
+      const channel = accept();
+      channel.on('data', (chunk: Buffer) => channel.write(`server got ${chunk}`));
+      channel.on('end', () => channel.end());
+      channel.on('error', () => {});
     });
     client.on('session', (accept) => {
       accept().on('exec', (acceptExec, _reject, info) => {
@@ -143,4 +158,54 @@ test('gives up on an unreachable server', { timeout: 20_000 }, async () => {
   expect(Date.now() - start).toBeLessThan(16_000);
   for (const s of sockets) s.destroy();
   silent.close();
+});
+
+test.each([
+  ['text', 'secret é'],
+  ['bytes', Buffer.from('secret é')],
+  ['a stream', () => Readable.from([Buffer.from('secret '), Buffer.from('é')])],
+])('sends %s to the command', async (_name, stdin) => {
+  const input = typeof stdin === 'function' ? stdin() : stdin;
+  expect(await (await open()).exec('cat', { ...opts, stdin: input })).toMatchObject({ code: 0, stdout: 'secret é' });
+});
+
+test('a large input arrives complete', async () => {
+  const stdin = Buffer.alloc(600_000, 'a');
+  expect((await (await open()).exec('cat', { ...opts, stdin })).stdout).toHaveLength(600_000);
+});
+
+test('a command that does not read its input still answers', async () => {
+  const result = await (await open()).exec('deaf', { ...opts, stdin: Buffer.alloc(3_000_000) });
+  expect(result.code).toBe(1);
+});
+
+test('an input that breaks is reported', async () => {
+  const stdin = new Readable({ read() { this.destroy(new Error('disk problem')); } });
+  await expect((await open()).exec('cat', { ...opts, stdin })).rejects.toThrow(/disk problem/);
+});
+
+const talk = (to: number) => new Promise<string>((done) => {
+  const socket = connect(to, '127.0.0.1', () => socket.write('hello'));
+  socket.on('data', (data) => { done(String(data)); socket.destroy(); });
+  socket.on('error', () => done('refused'));
+  socket.on('close', () => done('closed'));
+});
+
+test('forwards a local port to the server, until it is closed', async () => {
+  const tunnel = await (await open()).forward(27017);
+  expect(await Promise.all([talk(tunnel.port), talk(tunnel.port)])).toEqual(['server got hello', 'server got hello']);
+  tunnel.close();
+  expect(await talk(tunnel.port)).toBe('refused');
+});
+
+test('a port that the server does not open closes the local connection', async () => {
+  const tunnel = await (await open()).forward(1);
+  expect(await talk(tunnel.port)).toBe('closed');
+});
+
+test('closing the session closes its tunnels', async () => {
+  const session = await open();
+  const tunnel = await session.forward(27017);
+  session.close();
+  await expect.poll(() => talk(tunnel.port)).toBe('refused');
 });
