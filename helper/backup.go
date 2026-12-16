@@ -35,6 +35,7 @@ var (
 	backupName   = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$`)
 	restoreName  = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$`)
 	restoreTime  = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$`)
+	memberName   = regexp.MustCompile(`^[a-z0-9.-]{1,253}:27017$`)
 	agentAddress = regexp.MustCompile(`(?m)^PBM_MONGODB_URI="([^"\n]+)"$`)
 )
 
@@ -76,6 +77,8 @@ type connectArgs struct {
 	Password string `json:"password"`
 	// Also keep the oplog, so that every second can be restored.
 	Archive bool `json:"archive"`
+	// This server, as the replica set names it. Agents of other members may not be ready yet.
+	Member  string `json:"member"`
 	Storage struct {
 		Endpoint        string `json:"endpoint"`
 		Region          string `json:"region"`
@@ -98,6 +101,9 @@ func (a connectArgs) check() error {
 		if !v.valid.MatchString(v.value) {
 			return fmt.Errorf("the %s is not valid", v.name)
 		}
+	}
+	if a.Member != "" && !memberName.MatchString(a.Member) {
+		return errors.New("the name of this member is not valid")
 	}
 	return nil
 }
@@ -164,7 +170,7 @@ func (s *System) connectBackup(args connectArgs) error {
 	}); err != nil {
 		return err
 	}
-	return s.waitFor(agentTimeout, s.agentProblem)
+	return s.waitFor(agentTimeout, func() error { return s.agentProblem(args.Member) })
 }
 
 func (s *System) waitFor(limit time.Duration, work func() error) error {
@@ -178,8 +184,8 @@ func (s *System) waitFor(limit time.Duration, work func() error) error {
 	}
 }
 
-// agentProblem returns what PBM says about its agents, or nil when all are fine.
-func (s *System) agentProblem() error {
+// agentProblem returns what PBM says about the agent of one member, or of all, or nil when it is fine.
+func (s *System) agentProblem(member string) error {
 	out, err := s.pbm(time.Minute, "status", "--out=json")
 	if err != nil {
 		return err
@@ -187,6 +193,7 @@ func (s *System) agentProblem() error {
 	var status struct {
 		Cluster []struct {
 			Nodes []struct {
+				Host   string   `json:"host"`
 				OK     bool     `json:"ok"`
 				Errors []string `json:"errors"`
 			} `json:"nodes"`
@@ -195,12 +202,20 @@ func (s *System) agentProblem() error {
 	if !lastJSON(out, &status) || len(status.Cluster) == 0 || len(status.Cluster[0].Nodes) == 0 {
 		return errors.New("PBM did not say how its agent is")
 	}
+	found := false
 	for _, set := range status.Cluster {
 		for _, node := range set.Nodes {
+			if member != "" && node.Host != member {
+				continue
+			}
+			found = true
 			if !node.OK {
 				return fmt.Errorf("the backup agent is not ready: %s", strings.Join(node.Errors, ", "))
 			}
 		}
+	}
+	if !found {
+		return fmt.Errorf("PBM does not know the agent of %s", member)
 	}
 	return nil
 }
@@ -321,7 +336,7 @@ func (s *System) startRestore(operationID string, args restoreArgs) (startedRest
 			return none, fmt.Errorf("%s has Restart=%s, which would start it during the restore", unit, value)
 		}
 	}
-	if err := s.agentProblem(); err != nil {
+	if err := s.agentProblem(""); err != nil {
 		return none, err
 	}
 	command := []string{"restore"}

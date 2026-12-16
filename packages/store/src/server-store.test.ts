@@ -20,7 +20,7 @@ afterEach(() => {
 
 const server = (name: string): ServerRecord => ({
   id: `id-${name}`, name, host: '10.0.0.5', port: 22,
-  username: 'dbpilot', keyPath: '/keys/lab', keySealed: null, hostKey: 'SHA256:abc',
+  username: 'dbpilot', keyPath: '/keys/lab', keySealed: null, hostKey: 'SHA256:abc', location: '',
 });
 
 test('returns a saved server unchanged', () => {
@@ -48,3 +48,9 @@ test.each([
   { keyPath: '/keys/lab', keySealed: Buffer.from([1]) },
 ])('needs exactly one kind of key: %o', (keys) =>
   expect(() => servers.add({ ...server('db1'), ...keys })).toThrow(/CHECK/));
+
+test('the place of a server can be said later', () => {
+  servers.add(server('db1'));
+  servers.setLocation(servers.getByName('db1').id, 'fra1');
+  expect(servers.getByName('db1').location).toBe('fra1');
+});

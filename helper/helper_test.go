@@ -453,8 +453,35 @@ func TestConfigure(t *testing.T) {
 		"not valid for n2":        func(a *configureArgs) { a.Hostname = "n2.shop.db.example.com" },
 		"do not belong together":  func(a *configureArgs) { a.Certificate = "x" },
 		"not one PEM certificate": func(a *configureArgs) { a.CA = ca + ca },
+		"other member":            func(a *configureArgs) { a.Hosts = []memberHost{{"10.0.0.6", "x\n1.1.1.1 evil.com"}} },
+		"address of another":      func(a *configureArgs) { a.Hosts = []memberHost{{"127.0.0.1", "n2.shop.db.example.com"}} },
 	} {
 		s.refuses("mongodb.configure", args(change), reason)
+	}
+}
+
+func TestMembersFindEachOtherByName(t *testing.T) {
+	ca, certificate := issue(t, []string{"127.0.0.1", "10.0.0.5"}, []string{"n1.shop.db.example.com"})
+	a := configureArgs{ClusterID: "c1", ReplicaSet: "shop", Address: "10.0.0.5", Hostname: "n1.shop.db.example.com",
+		CA: ca, Certificate: certificate, Connections: 1000}
+	s := newServer(t)
+	s.must("firewall.apply", "a", rules([]string{"10.0.0.1/32"}, nil))
+	s.must("firewall.confirm", "a", none{})
+	s.must("mongodb.configure", "a", a)
+	a.Hosts = []memberHost{{"10.0.0.6", "n2.shop.db.example.com"}, {"10.0.0.7", "n3.shop.db.example.com"}}
+	s.must("mongodb.configure", "b", a)
+	want := "10.0.0.5 n1.shop.db.example.com # dbpilot\n10.0.0.6 n2.shop.db.example.com # dbpilot\n10.0.0.7 n3.shop.db.example.com # dbpilot\n"
+	// The second file is what the server restores at every start of MongoDB.
+	if !strings.HasSuffix(s.read("/etc/hosts"), want) || s.read(hostsPath) != want {
+		t.Errorf("hosts: %q, saved %q", s.read("/etc/hosts"), s.read(hostsPath))
+	}
+	if n := strings.Count(strings.Join(s.ran, "\n"), "restart mongod"); n != 1 {
+		t.Errorf("%d restarts, but names need none", n)
+	}
+	a.Hosts = a.Hosts[1:]
+	s.must("mongodb.configure", "c", a)
+	if strings.Contains(s.read("/etc/hosts"), "n2.shop") {
+		t.Error("a removed member is still known")
 	}
 }
 

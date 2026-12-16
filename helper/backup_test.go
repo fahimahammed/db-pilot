@@ -91,6 +91,24 @@ func TestConnectBackupExplainsWhatTheAgentSays(t *testing.T) {
 	}
 }
 
+func TestConnectBackupWaitsOnlyForItsOwnAgent(t *testing.T) {
+	args := func(member string) map[string]any {
+		a := connection(nil)
+		a["member"] = member
+		return a
+	}
+	s := withMongo(t)
+	s.pbm["status"] = `{"cluster":[{"rs":"shop","nodes":[{"host":"10.0.0.5:27017","ok":true},{"host":"10.0.0.6:27017","ok":false,"errors":["no agent"]}]}]}`
+	s.must("backup.connect", "a", args("10.0.0.5:27017"))
+	if r := s.ask("backup.connect", "b", args("10.0.0.6:27017")); r.OK || !strings.Contains(r.Error, "no agent") {
+		t.Errorf("got %+v", r)
+	}
+	if r := s.ask("backup.connect", "c", args("10.0.0.9:27017")); r.OK {
+		t.Error("an agent that PBM does not know counts as ready")
+	}
+	s.refuses("backup.connect", args("a b"), "member")
+}
+
 func TestConnectBackupRefusesBadInput(t *testing.T) {
 	for name, change := range map[string]func(map[string]any){
 		"http":         func(m map[string]any) { m["endpoint"] = "http://abc.test" },

@@ -21,9 +21,14 @@ export interface ClusterRecord {
   accountsSealed: Buffer;
   createdAt: string;
 }
+/** `joining` until it has its place in the replica set. `removed` keeps its number and server used. */
+export type NodeState = 'joining' | 'member' | 'removed';
 export interface NodeRecord {
   id: string;
   clusterId: string;
+  /** Starts at 1. Its name is n1, and its id in the replica set is one less. */
+  number: number;
+  state: NodeState;
   serverId: string;
   /** On a network interface of the server. MongoDB listens here. */
   address: string;
@@ -34,6 +39,17 @@ export interface NodeRecord {
   keySealed: Buffer;
   /** Of the certificate that MongoDB uses now. */
   certificateExpiresAt: number;
+}
+export type NewNode = Omit<NodeRecord, 'number' | 'state'>;
+export interface Election {
+  clusterId: string;
+  /** MongoDB counts its elections. */
+  term: number;
+  primary: string;
+  /** By the clock of MongoDB. */
+  at: number;
+  /** When dbpilot noticed it. */
+  seenAt: number;
 }
 export interface DbUserRecord {
   clusterId: string;
@@ -63,7 +79,7 @@ export interface DnsSettings {
 const CLUSTER = `SELECT id, name, status, version, max_connections AS maxConnections, zone,
   ca_certificate AS caCertificate, ca_key_sealed AS caKeySealed, accounts_sealed AS accountsSealed,
   created_at AS createdAt FROM clusters`;
-const NODE = `SELECT id, cluster_id AS clusterId, server_id AS serverId, address, public_address AS publicAddress,
+const NODE = `SELECT id, cluster_id AS clusterId, number, state, server_id AS serverId, address, public_address AS publicAddress,
   hostname, certificate, key_sealed AS keySealed, certificate_expires_at AS certificateExpiresAt FROM nodes`;
 const USER = 'SELECT cluster_id AS clusterId, username, database, role, state FROM db_users';
 const RULE = `SELECT id, cluster_id AS clusterId, purpose, value, note, resolved, resolved_at AS resolvedAt, state
@@ -78,7 +94,7 @@ export class ClusterStore {
     this.#db = db;
   }
 
-  create(cluster: Omit<ClusterRecord, 'status' | 'createdAt' | 'zone'>, node: NodeRecord): void {
+  create(cluster: Omit<ClusterRecord, 'status' | 'createdAt' | 'zone'>, nodes: readonly NewNode[]): void {
     this.#unique('This name or this server is already in use', () =>
       this.#db.transaction(() => {
         this.#db
@@ -87,13 +103,27 @@ export class ClusterStore {
              VALUES (@id, @name, 'creating', @version, @maxConnections, @caCertificate, @caKeySealed, @accountsSealed, @createdAt)`,
           )
           .run({ ...cluster, createdAt: new Date().toISOString() });
-        this.#db
-          .prepare(
-            `INSERT INTO nodes (id, cluster_id, server_id, address, public_address, hostname, certificate, key_sealed, certificate_expires_at)
-             VALUES (@id, @clusterId, @serverId, @address, @publicAddress, @hostname, @certificate, @keySealed, @certificateExpiresAt)`,
-          )
-          .run(node);
+        for (const node of nodes) this.#insertNode(node);
       })());
+  }
+
+  /** The number that `addMember` will give. */
+  nextNumber(clusterId: string): number {
+    return this.#db.prepare('SELECT coalesce(max(number), 0) + 1 FROM nodes WHERE cluster_id = ?').pluck().get(clusterId) as number;
+  }
+
+  addMember(node: NewNode): NodeRecord {
+    this.#unique('This server already holds the data of a database. Use a new server', () => this.#insertNode(node));
+    return this.member(node.id);
+  }
+
+  #insertNode(node: NewNode): void {
+    this.#db
+      .prepare(
+        `INSERT INTO nodes (id, cluster_id, number, state, server_id, address, public_address, hostname, certificate, key_sealed, certificate_expires_at)
+         VALUES (@id, @clusterId, @number, 'joining', @serverId, @address, @publicAddress, @hostname, @certificate, @keySealed, @certificateExpiresAt)`,
+      )
+      .run({ ...node, number: this.nextNumber(node.clusterId) });
   }
 
   list(): ClusterRecord[] {
@@ -124,20 +154,48 @@ export class ClusterStore {
     this.#db.prepare('UPDATE clusters SET zone = ? WHERE id = ?').run(zone, id);
   }
 
-  /** Phase 1 has exactly one node in each cluster. */
-  node(clusterId: string): NodeRecord {
-    const row = this.#db.prepare(`${NODE} WHERE cluster_id = ?`).get(clusterId) as NodeRecord | undefined;
-    if (!row) throw new NotFoundError('This database has no server');
+  /** Without those that were removed, by number. Every database has at least one. */
+  members(clusterId: string): NodeRecord[] {
+    return this.#db.prepare(`${NODE} WHERE cluster_id = ? AND state <> 'removed' ORDER BY number`).all(clusterId) as NodeRecord[];
+  }
+
+  member(id: string): NodeRecord {
+    const row = this.#db.prepare(`${NODE} WHERE id = ?`).get(id) as NodeRecord | undefined;
+    if (!row) throw new NotFoundError('This server is not part of the database');
     return row;
   }
 
-  /** The name of the cluster that uses, or used, this server. */
+  setNodeState(id: string, state: NodeState): void {
+    this.#db.prepare('UPDATE nodes SET state = ? WHERE id = ?').run(state, id);
+  }
+
+  /** Returns whether it was new. */
+  saveElection(e: Election): boolean {
+    return this.#db
+      .prepare(
+        `INSERT INTO elections (cluster_id, term, primary_name, at, seen_at)
+         VALUES (@clusterId, @term, @primary, @at, @seenAt) ON CONFLICT (cluster_id, term) DO NOTHING`,
+      )
+      .run(e).changes === 1;
+  }
+
+  /** The newest first. */
+  elections(clusterId: string, limit: number): Election[] {
+    return this.#db
+      .prepare(
+        `SELECT cluster_id AS clusterId, term, primary_name AS "primary", at, seen_at AS seenAt
+         FROM elections WHERE cluster_id = ? ORDER BY term DESC LIMIT ?`,
+      )
+      .all(clusterId, limit) as Election[];
+  }
+
   /** Also the name of a deleted cluster. */
   nameOf(id: string): string | null {
     const name = this.#db.prepare('SELECT name FROM clusters WHERE id = ?').pluck().get(id);
     return (name as string | undefined) ?? null;
   }
 
+  /** The cluster that uses, or used, this server. */
   clusterOnServer(serverId: string): { name: string; status: ClusterStatus } | undefined {
     return this.#db
       .prepare('SELECT c.name, c.status FROM nodes n JOIN clusters c ON c.id = n.cluster_id WHERE n.server_id = ?')

@@ -134,4 +134,17 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX restores_by_source ON restores (source_id);
   `,
+  `
+  -- Where the server stands, in the words of a person. Members in one place can fail together.
+  ALTER TABLE servers ADD COLUMN location TEXT NOT NULL DEFAULT '';
+  -- A number is also the name (n2) and the id in the replica set. It is never used again.
+  ALTER TABLE nodes ADD COLUMN number INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE nodes ADD COLUMN state TEXT NOT NULL DEFAULT 'member' CHECK (state IN ('joining', 'member', 'removed'));
+  UPDATE nodes SET state = 'joining' WHERE cluster_id IN (SELECT id FROM clusters WHERE status = 'creating');
+  CREATE UNIQUE INDEX one_node_number ON nodes (cluster_id, number);
+  CREATE TABLE elections (
+    cluster_id TEXT NOT NULL REFERENCES clusters (id), term INTEGER NOT NULL, primary_name TEXT NOT NULL,
+    at INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (cluster_id, term)
+  ) STRICT;
+  `,
 ];

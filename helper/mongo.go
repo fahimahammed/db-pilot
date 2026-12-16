@@ -41,7 +41,7 @@ RequiresMountsFor=` + dataDir + `
 
 [Service]
 # Some providers write /etc/hosts again at every boot.
-ExecStartPre=+/bin/sh -c 'grep -qxFf ` + hostsPath + ` /etc/hosts || cat ` + hostsPath + ` >> /etc/hosts'
+ExecStartPre=+/bin/sh -c 'grep -vxFf /etc/hosts ` + hostsPath + ` >> /etc/hosts || true'
 Restart=on-failure
 RestartSec=5
 `
@@ -71,7 +71,16 @@ type configureArgs struct {
 	CA          string `json:"ca"`
 	Certificate string `json:"certificate"`
 	Connections int    `json:"maxConnections"`
+	// The other members, when they have names. They find each other at these private addresses.
+	Hosts []memberHost `json:"hosts"`
 }
+
+type memberHost struct {
+	Address  string `json:"address"`
+	Hostname string `json:"hostname"`
+}
+
+const maxMembers = 50
 
 func (a configureArgs) check(s *System) error {
 	if !clusterName.MatchString(a.ReplicaSet) {
@@ -90,6 +99,18 @@ func (a configureArgs) check(s *System) error {
 	addresses, err := s.Addresses()
 	if err != nil {
 		return err
+	}
+	if len(a.Hosts) >= maxMembers {
+		return errors.New("there are too many members")
+	}
+	for _, other := range a.Hosts {
+		if len(other.Hostname) > 253 || !hostName.MatchString(other.Hostname) {
+			return errors.New("the name of another member is not valid")
+		}
+		ip, err := netip.ParseAddr(other.Address)
+		if err != nil || !ip.Is4() || ip.IsLoopback() || ip.IsUnspecified() {
+			return errors.New("the address of another member is not valid")
+		}
 	}
 	found := false
 	for _, own := range addresses {
@@ -186,7 +207,7 @@ func configureMongo(s *System, c *call) (any, error) {
 		{caPath, []byte(args.CA), 0o644, 0, true},
 		{certPath, []byte(args.Certificate), 0o640, gid, false},
 		{mongodConf, config, 0o644, 0, true},
-		{"/etc/systemd/system/mongod.service.d/dbpilot.conf", []byte(mongodDropIn), 0o644, 0, true},
+		{"/etc/systemd/system/mongod.service.d/dbpilot.conf", []byte(mongodDropIn), 0o644, 0, false},
 		{"/etc/logrotate.d/dbpilot-mongod", []byte(logrotateContent), 0o644, 0, false},
 	} {
 		changed, err := s.writeFile(f.path, f.content, f.mode, 0, f.group)
@@ -195,7 +216,7 @@ func configureMongo(s *System, c *call) (any, error) {
 		}
 		restart = restart || (changed && f.restart)
 	}
-	if err := s.setHostsEntry(args.Address, args.Hostname); err != nil {
+	if err := s.setHosts(append([]memberHost{{args.Address, args.Hostname}}, args.Hosts...)); err != nil {
 		return nil, err
 	}
 	if _, err := s.run(quick, "systemctl", "daemon-reload"); err != nil {
@@ -268,8 +289,8 @@ func (s *System) mongoErrors() string {
 	return "Its log says: " + lastLines(strings.Join(found, "\n"), 4)
 }
 
-// setHostsEntry lets MongoDB find itself by name, also when DNS is slow or away.
-func (s *System) setHostsEntry(address, hostname string) error {
+// setHosts lets the members find themselves and each other by name, also when DNS is slow or away.
+func (s *System) setHosts(members []memberHost) error {
 	data, err := os.ReadFile(s.path("/etc/hosts"))
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -281,10 +302,12 @@ func (s *System) setHostsEntry(address, hostname string) error {
 		}
 	}
 	own := ""
-	if hostname != "" {
-		own = fmt.Sprintf("%s %s %s", address, hostname, hostsMarker)
-		lines = append(lines, own)
-		own += "\n"
+	for _, m := range members {
+		if m.Hostname != "" {
+			line := fmt.Sprintf("%s %s %s", m.Address, m.Hostname, hostsMarker)
+			lines = append(lines, line)
+			own += line + "\n"
+		}
 	}
 	if _, err := s.writeFile(hostsPath, []byte(own), 0o644, 0, 0); err != nil {
 		return err
@@ -310,7 +333,7 @@ func retireMongo(s *System, c *call) (any, error) {
 	if err := s.stopBackups(); err != nil {
 		return nil, err
 	}
-	if err := s.setHostsEntry("", ""); err != nil {
+	if err := s.setHosts(nil); err != nil {
 		return nil, err
 	}
 	return nil, s.finish(c)
