@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Archive, type BaseBackup, type Contents, expired, lockRules, lockSeconds, type Range, restorable } from '@dbpilot/backup';
 import { NotFoundError, safeText } from '@dbpilot/core';
 import { type BackupSettings, BackupStore, type ClusterRecord, ClusterStore } from '@dbpilot/store';
@@ -72,11 +73,20 @@ export class BackupKeeper {
     return this.#describe(settings, seen);
   }
 
-  /** Asks the storage only when the last answer is older than some seconds. */
-  async fresh(clusterId: string): Promise<BackupView> {
+  /** For a page: looks at most every some seconds, and shows what is known when the storage is slow. */
+  async fresh(clusterId: string, patienceMs = 5_000): Promise<BackupView> {
     const settings = this.#store.settings(clusterId);
     const seen = settings && this.#open(settings);
-    return seen && this.#deps.now() - seen.triedAt < FRESH_MS ? this.#describe(settings, seen) : this.look(clusterId);
+    if (seen && this.#deps.now() - seen.triedAt < FRESH_MS) return this.#describe(settings, seen);
+    const slow = new AbortController();
+    const known = sleep(patienceMs, undefined, { signal: slow.signal }).then(() => this.view(clusterId));
+    known.catch(() => {});
+    try {
+      const looked = this.look(clusterId);
+      return (await Promise.race([looked, known])) ?? (await looked);
+    } finally {
+      slow.abort();
+    }
   }
 
   /** What is known without asking the storage. */

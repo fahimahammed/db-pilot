@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@dbpilot/backup": "workspace:*",
     "@dbpilot/cluster": "workspace:*",
     "@dbpilot/core": "workspace:*",
     "@dbpilot/store": "workspace:*",

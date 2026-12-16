@@ -359,6 +359,19 @@ describe('regular work', () => {
     expect(now.problems.join()).toContain('cannot read');
   });
 
+  test('a page does not wait for slow storage', async () => {
+    const id = await protectedShop();
+    await monitor.backups.look(id);
+    clock += 60_000;
+    const { fetch } = deps;
+    const gate = Promise.withResolvers<void>();
+    deps.fetch = (async (url: string, init?: RequestInit) => { await gate.promise; return fetch(url, init); }) as typeof fetch;
+    monitor = new Monitor(deps, worker);
+    expect(await monitor.backups.fresh(id, 10)).toMatchObject({ at: null, error: null, ranges: [] });
+    gate.resolve();
+    await expect.poll(() => monitor.backups.view(id)?.ranges.length).toBe(1);
+  });
+
   test('old backups go, a kept one stays, also after the retention was lowered', async () => {
     const id = await protectedShop();
     const first = backups.backups(id)[0]?.name ?? '';

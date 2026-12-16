@@ -50,8 +50,9 @@ export function Databases() {
 
 const isIp = (host: string): boolean => /^\d+\.\d+\.\d+\.\d+$/.test(host);
 
-export function CreateDatabase() {
-  const { data, error: readError, isPending } = useRead<{ servers: Server[] }>('/api/servers');
+/** The choices for a new database, also for one that is made by a restore. */
+export function useNewDatabase() {
+  const { data, error, isPending } = useRead<{ servers: Server[] }>('/api/servers');
   const free = data?.servers.filter((server) => server.usedBy === null) ?? [];
   const [name, setName] = useState('');
   const [chosen, setChosen] = useState('');
@@ -60,50 +61,70 @@ export function CreateDatabase() {
   const [maxConnections, setMaxConnections] = useState('1000');
   const server = free.find((s) => s.name === chosen) ?? free[0];
   const address = typedAddress ?? (server && isIp(server.host) ? server.host : '');
+  const choose = (serverName: string) => {
+    setChosen(serverName);
+    setAddress(null);
+  };
+  return {
+    readError: error?.message, isPending, free, server, noServer: data !== undefined && free.length === 0,
+    name, setName, choose, address, setAddress, publicAddress, setPublicAddress, maxConnections, setMaxConnections,
+    body: () => ({ name, server: server?.name, address, maxConnections: Number(maxConnections), ...(publicAddress && { publicAddress }) }),
+  };
+}
+
+export const NoFreeServer = () => (
+  <Note tone="warn">
+    There is no free server. Each database needs its own server, and a server whose database was deleted still
+    holds the old data. <Link to="/servers" className="font-medium underline">Go to servers</Link>
+  </Note>
+);
+
+export function NewDatabaseFields({ form }: { form: ReturnType<typeof useNewDatabase> }) {
+  return (
+    <>
+      <Field label="Name" value={form.name} onValue={form.setName} maxLength={32} autoComplete="off"
+        hint="Small letters, numbers and “-”. It cannot be changed later." />
+      <Labeled label="Server">
+        {(ids) => (
+          <select {...ids} className={CONTROL} value={form.server?.name} onChange={(e) => form.choose(e.target.value)}>
+            {form.free.map((s) => <option key={s.id} value={s.name}>{`${s.name} (${s.host})`}</option>)}
+          </select>
+        )}
+      </Labeled>
+      <Field label="Server's own IPv4 address" value={form.address} onValue={form.setAddress}
+        hint="An address that “ip addr” shows on the server. On AWS EC2 this is the private address." />
+      <Field label="Public IPv4 address, if it is another one" value={form.publicAddress} onValue={form.setPublicAddress} required={false}
+        hint="On AWS EC2, the Elastic IP. Leave it empty when both are the same." />
+      <Field label="Most connections at once" type="number" min={50} max={64000} value={form.maxConnections} onValue={form.setMaxConnections}
+        hint="1000 fits a server with 4 GB of memory. You can change it later." />
+      <Note tone="warn">
+        <p className="font-medium">What changes on this server</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>Only this control server can use SSH on it. You can allow more addresses later.</li>
+          <li>Nobody can reach the database until you allow an address.</li>
+          <li>The SSH user of dbpilot loses full sudo and keeps only the dbpilot helper.</li>
+          <li>One server is not highly available. When it stops, the database stops.</li>
+        </ul>
+      </Note>
+    </>
+  );
+}
+
+export function CreateDatabase() {
+  const form = useNewDatabase();
   const { busy, error, submit } = useSubmit(async () => {
-    const { operationId } = await request<Started>('POST', '/api/clusters', {
-      name, server: server?.name, address, maxConnections: Number(maxConnections), ...(publicAddress && { publicAddress }),
-    });
+    const { operationId } = await request<Started>('POST', '/api/clusters', form.body());
     navigate(operationPath(operationId));
   });
   return (
     <Page title="Create database">
-      <ErrorNote>{readError?.message}</ErrorNote>
-      {isPending && <Loading />}
-      {data && free.length === 0 && (
-        <Note tone="warn">
-          There is no free server. Each database needs its own server, and a server whose database was deleted still
-          holds the old data. <Link to="/servers" className="font-medium underline">Go to servers</Link>
-        </Note>
-      )}
-      {server && (
+      <ErrorNote>{form.readError}</ErrorNote>
+      {form.isPending && <Loading />}
+      {form.noServer && <NoFreeServer />}
+      {form.server && (
         <Card>
           <form className="space-y-4" onSubmit={submit}>
-            <Field label="Name" value={name} onValue={setName} maxLength={32} autoComplete="off"
-              hint="Small letters, numbers and “-”. It cannot be changed later." />
-            <Labeled label="Server">
-              {(ids) => (
-                <select {...ids} className={CONTROL} value={server.name}
-                  onChange={(e) => { setChosen(e.target.value); setAddress(null); }}>
-                  {free.map((s) => <option key={s.id} value={s.name}>{`${s.name} (${s.host})`}</option>)}
-                </select>
-              )}
-            </Labeled>
-            <Field label="Server's own IPv4 address" value={address} onValue={setAddress}
-              hint="An address that “ip addr” shows on the server. On AWS EC2 this is the private address." />
-            <Field label="Public IPv4 address, if it is another one" value={publicAddress} onValue={setPublicAddress} required={false}
-              hint="On AWS EC2, the Elastic IP. Leave it empty when both are the same." />
-            <Field label="Most connections at once" type="number" min={50} max={64000} value={maxConnections} onValue={setMaxConnections}
-              hint="1000 fits a server with 4 GB of memory. You can change it later." />
-            <Note tone="warn">
-              <p className="font-medium">What changes on this server</p>
-              <ul className="list-disc space-y-1 pl-5">
-                <li>Only this control server can use SSH on it. You can allow more addresses later.</li>
-                <li>Nobody can reach the database until you allow an address.</li>
-                <li>The SSH user of dbpilot loses full sudo and keeps only the dbpilot helper.</li>
-                <li>One server is not highly available. When it stops, the database stops.</li>
-              </ul>
-            </Note>
+            <NewDatabaseFields form={form} />
             <ErrorNote>{error}</ErrorNote>
             <Button type="submit" busy={busy}>Create database</Button>
           </form>

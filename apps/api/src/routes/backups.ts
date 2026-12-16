@@ -188,7 +188,7 @@ export function backupRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wor
       const c = ready(req.params.name);
       readySettings(c.id);
       const { backup } = req.params;
-      const { backups } = await monitor.backups.fresh(c.id);
+      const { backups } = await monitor.backups.look(c.id);
       if (!backups.some((b) => b.name === backup && b.status === 'done')) throw new NotFoundError('This backup does not exist');
       const target = `${c.name}: ${req.body.keep ? 'keep' : 'do not keep'} ${backup}`;
       return {
@@ -219,7 +219,7 @@ export function backupRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wor
     async (req, reply) => {
       const source = clusters.get(req.params.id);
       const { name, server, address, publicAddress = address, maxConnections, time, backup, isDrill } = req.body;
-      const { error, ranges, backups } = await monitor.backups.fresh(source.id);
+      const { error, ranges, backups } = await monitor.backups.look(source.id);
       // When the storage gives no answer, the operation waits for it and checks the same.
       if (error === null) {
         const seconds = time === undefined ? 0 : Date.parse(time) / 1000;

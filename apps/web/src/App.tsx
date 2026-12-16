@@ -4,6 +4,7 @@ import { forgetUser, refreshState, useAppState, UserContext, useSubmit, useUser 
 import { type OneTime, OneTimeContext, OneTimePage } from './one-time.tsx';
 import { Access } from './pages/Access.tsx';
 import { AddServer } from './pages/AddServer.tsx';
+import { BackupPage, Backups, SetUpBackups } from './pages/Backups.tsx';
 import { DatabasePage } from './pages/Database.tsx';
 import { CreateDatabase, Databases } from './pages/Databases.tsx';
 import { Dns } from './pages/Dns.tsx';
@@ -89,7 +90,7 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
     await onSignOut();
     void refreshState();
   });
-  const tabs = [['/servers', 'Servers'], ['/databases', 'Databases'], ['/operations', 'Operations'], ...(isOwner ? [['/dns', 'DNS'], ['/users', 'Users']] : [])] as const;
+  const tabs = [['/servers', 'Servers'], ['/databases', 'Databases'], ['/backups', 'Backups'], ['/operations', 'Operations'], ...(isOwner ? [['/dns', 'DNS'], ['/users', 'Users']] : [])] as const;
   const section = path === '/' ? '/servers' : path;
   return (
     <UserContext value={user}>
@@ -136,6 +137,11 @@ function Route({ path, isOwner, hasRecoveryKey }: { path: string; isOwner: boole
   if (role !== 'viewer' && path === '/create-database') return <CreateDatabase />;
   const database = /^\/databases\/([a-z][a-z0-9-]*)$/.exec(path)?.[1];
   if (database) return <DatabasePage name={database} />;
+  if (path === '/backups') return <Backups />;
+  const source = /^\/backups\/([\w-]+)$/.exec(path)?.[1];
+  if (source) return <BackupPage id={source} />;
+  const unsaved = /^\/set-up-backups\/([a-z][a-z0-9-]*)$/.exec(path)?.[1];
+  if (isOwner && unsaved) return <SetUpBackups name={unsaved} />;
   if (isOwner && path === '/dns') return <Dns />;
   if (isOwner && path === '/servers/add') return <AddServer />;
   if (isOwner && path === '/users') return <Access hasRecoveryKey={hasRecoveryKey} />;

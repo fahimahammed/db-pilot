@@ -81,7 +81,62 @@ export interface Database extends DatabaseSummary {
   latestOperation: { id: string; type: string; status: OperationStatus } | null;
   users: DatabaseUser[];
   rules: AccessRule[];
+  /** Null until backups are set up. `to` is in seconds. */
+  backups: { state: 'saving' | 'ready'; to: number | null; problem: string | null } | null;
   metrics: Metrics | null;
+}
+/** In seconds since 1970. */
+export interface Range {
+  from: number;
+  to: number;
+}
+export interface BackupSummary {
+  id: string;
+  name: string;
+  isDeleted: boolean;
+  state: 'saving' | 'ready';
+  /** The newest second that can be restored. */
+  to: number | null;
+  problem: string | null;
+  lastProof: number | null;
+}
+export interface BackupDetail extends BackupSummary {
+  endpoint: string;
+  bucket: string;
+  prefix: string;
+  isProtected: boolean;
+  retentionDays: number;
+  startMinute: number;
+  at: number | null;
+  ranges: Range[];
+  gaps: Range[];
+  problems: string[];
+  backups: {
+    name: string;
+    status: 'done' | 'error' | 'broken';
+    size: number;
+    label: string;
+    keep: boolean;
+    requestedBy: string;
+  }[];
+  restores: {
+    id: string;
+    target: string | null;
+    wanted: string;
+    isDrill: boolean;
+    startedAt: number;
+    seconds: number | null;
+    report: { collections: number; documents: number; indexes: number; users: number } | null;
+  }[];
+}
+export interface ControllerBackup {
+  bucket: string | null;
+  endpoint: string | null;
+  isProtected: boolean;
+  hasRecoveryKey: boolean;
+  lastAt: number | null;
+  problem: string | null;
+  serversWithKeyFiles: string[];
 }
 export interface Operation {
   id: string;
@@ -118,7 +173,7 @@ const READ_TIMEOUT_MS = 10_000;
 const WORK_TIMEOUT_MS = 180_000;
 
 export async function request<T>(
-  method: 'GET' | 'POST' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: object,
 ): Promise<T> {

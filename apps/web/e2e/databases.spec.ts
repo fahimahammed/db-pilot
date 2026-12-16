@@ -1,28 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { type Control, expect, expectAccessible, type Ssh, test } from './fixtures.ts';
-
-/** A server that dbpilot already knows. Its host key is confirmed by the real scan. */
-async function addServer(page: Page, control: Control, ssh: Ssh) {
-  await control.signIn(page, 'owner');
-  const scan = await page.request.post(`${control.url}/api/servers/scan`, { data: { host: '127.0.0.1', port: ssh.port } });
-  const { hostKey } = (await scan.json()) as { hostKey: string };
-  const added = await page.request.post(`${control.url}/api/servers`, {
-    data: { name: 'db1', host: '127.0.0.1', port: ssh.port, username: 'dbpilot', privateKey: ssh.privateKey, hostKey },
-  });
-  expect(added.status()).toBe(201);
-}
-const succeeded = (page: Page) => expect(page.getByRole('status')).toContainText('Succeeded', { timeout: 20_000 });
-
-async function createDatabase(page: Page, control: Control) {
-  await page.goto(`${control.url}/databases`);
-  await page.getByRole('link', { name: 'Create database' }).click();
-  await page.getByLabel('Name').fill('shop');
-  await page.getByLabel("Server's own IPv4 address").fill('10.0.0.5');
-  await page.getByRole('button', { name: 'Create database' }).click();
-  await succeeded(page);
-}
+import { addServer, createDatabase, expect, expectAccessible, succeeded, test } from './fixtures.ts';
 
 test('from a server to a database that an application can use, then delete it', async ({ page, control, ssh, database }) => {
   test.setTimeout(90_000);

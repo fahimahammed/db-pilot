@@ -4,6 +4,8 @@ import { refreshReads, useRead, useSubmit, useUser } from '../data.tsx';
 import { useShowOnce } from '../one-time.tsx';
 import { Link, navigate } from '../router.tsx';
 import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, FocusNote, Labeled, Loading, Note, Page, SECONDARY, time } from '../ui.tsx';
+import { bytes, duration } from '../units.ts';
+import { BackupCard } from './Backups.tsx';
 import { DatabaseBadge, operationPath } from './Databases.tsx';
 
 const apiPath = (name: string): string => `/api/clusters/${encodeURIComponent(name)}`;
@@ -21,12 +23,13 @@ export function DatabasePage({ name }: { name: string }) {
         <>
           <Situation database={data} />
           {ready && <Health metrics={data.metrics} />}
+          {ready && <BackupCard database={data} />}
           {ready && <Connect database={data} />}
           {ready && <Users database={data} canChange={canChange} />}
           {ready && <AccessRules database={data} canChange={canChange} />}
           {canChange && <Settings database={data} />}
           {canChange && <Import name={name} />}
-          {role === 'owner' && <Delete name={name} />}
+          {role === 'owner' && <Delete key={String(data.backups?.state)} name={name} canBackUp={data.backups?.state === 'ready'} />}
         </>
       )}
     </Page>
@@ -54,23 +57,8 @@ function Situation({ database }: { database: Database }) {
   );
 }
 
-const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
-function bytes(value: number): string {
-  let unit = 0;
-  while (value >= 1000 && unit < UNITS.length - 1) {
-    value /= 1000;
-    unit++;
-  }
-  return `${value.toFixed(value < 10 && unit > 0 ? 1 : 0)} ${UNITS[unit]}`;
-}
 const percent = (value: number): string => `${Math.round(value)}%`;
 const perSecond = (value: number): string => `${bytes(value)}/s`;
-function duration(seconds: number): string {
-  if (seconds >= 2 * 86_400) return `${Math.floor(seconds / 86_400)} days`;
-  if (seconds >= 2 * 3600) return `${Math.floor(seconds / 3600)} hours`;
-  return `${Math.floor(seconds / 60)} minutes`;
-}
-
 const CONNECTION_WARNING = 80;
 
 function Health({ metrics: m }: { metrics: Metrics | null }) {
@@ -431,22 +419,32 @@ function Import({ name }: { name: string }) {
   );
 }
 
-function Delete({ name }: { name: string }) {
+function Delete({ name, canBackUp }: { name: string; canBackUp: boolean }) {
+  const [wantsBackup, setBackup] = useState(canBackUp);
   const [confirm, setConfirm] = useState('');
   const [serverIsGone, setGone] = useState(false);
   const { busy, error, submit } = useSubmit(async () => {
-    const { operationId } = await request<Started>('DELETE', apiPath(name), { confirm, serverIsGone });
+    const { operationId } = await request<Started>('DELETE', apiPath(name), {
+      confirm, serverIsGone, lastBackup: wantsBackup && !serverIsGone,
+    });
     navigate(operationPath(operationId));
   });
   return (
     <Card>
       <h2 className="text-lg font-semibold">Delete database</h2>
       <p>
-        MongoDB stops and nobody can connect any more. dbpilot makes no backup. The data files stay on the server, so you
-        can still copy them, and the server cannot be used for another database until you install it again.
+        MongoDB stops and nobody can connect any more. {canBackUp ? 'Its backups stay in the storage and can still be restored.' : 'It has no backups.'}{' '}
+        The data files stay on the server, so you can still copy them, and the server cannot be used for another database
+        until you install it again.
       </p>
       <form className="space-y-4" onSubmit={submit}>
         <Field label={`Type ${name} to confirm`} value={confirm} onValue={setConfirm} autoComplete="off" />
+        {canBackUp && !serverIsGone && (
+          <label className="flex min-h-6 items-center gap-2 text-sm">
+            <input type="checkbox" className="size-5 shrink-0" checked={wantsBackup} onChange={(e) => setBackup(e.target.checked)} />
+            Make a last backup first, and keep it
+          </label>
+        )}
         <label className="flex min-h-6 items-center gap-2 text-sm">
           <input type="checkbox" className="size-5 shrink-0" checked={serverIsGone} onChange={(e) => setGone(e.target.checked)} />
           The server does not exist any more. Only forget the database

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
+import { FakeBucket } from '@dbpilot/backup/testing';
 import { FakeServer } from '@dbpilot/cluster/testing';
 import type { Role } from '@dbpilot/core';
 import { AccessStore, AuditStore, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
@@ -15,7 +16,7 @@ export { expect };
 const HOUR = 3_600_000;
 
 /** A real controller on its own database, and direct access to that database. */
-async function startControl(dir: string, database: FakeServer) {
+async function startControl(dir: string, database: FakeServer, second: FakeServer, bucket: FakeBucket) {
   const dataDir = join(dir, 'state');
   const printed: string[] = [];
   const start = (port: number): Promise<Controller> =>
@@ -24,8 +25,13 @@ async function startControl(dir: string, database: FakeServer) {
       webDir: fileURLToPath(new URL('../dist', import.meta.url)),
       helperDir: '',
       cluster: {
-        connectMongo: database.connectMongo, helperFile: () => FakeServer.HELPER, wait: database.wait,
-        fetch: async () => Response.json({ success: true, result: [{ id: 'f'.repeat(32), name: 'example.com' }] }),
+        // The tunnels of both servers end on this computer, so only the CA tells them apart.
+        connectMongo: (target) => (second.configured['ca'] === target.ca ? second : database).connectMongo(target),
+        helperFile: () => FakeServer.HELPER, wait: database.wait, resolve: async () => ['203.0.113.80'],
+        fetch: (async (url: string, init?: RequestInit) =>
+          /\/zones\b/.test(url)
+            ? Response.json({ success: true, result: [{ id: 'f'.repeat(32), name: 'example.com' }] })
+            : bucket.fetch(url, init)) as typeof fetch,
       },
       print: (line) => printed.push(line), onLeaseLost: () => {},
     });
@@ -123,17 +129,26 @@ async function startSsh(database: FakeServer) {
 }
 export type Ssh = Awaited<ReturnType<typeof startSsh>>;
 
-export const test = base.extend<{ database: FakeServer; control: Control; ssh: Ssh; noBrowserErrors: void; expectedErrors: RegExp[] }>({
-  database: async ({}, use) => use(new FakeServer()),
-  control: async ({ database }, use) => {
+export const test = base.extend<{
+  database: FakeServer; second: FakeServer; bucket: FakeBucket; control: Control; ssh: Ssh; secondSsh: Ssh; noBrowserErrors: void; expectedErrors: RegExp[];
+}>({
+  bucket: async ({}, use) => use(new FakeBucket()),
+  database: async ({ bucket }, use) => use(Object.assign(new FakeServer(), { storage: bucket })),
+  second: async ({ bucket }, use) => use(Object.assign(new FakeServer(), { storage: bucket })),
+  control: async ({ database, second, bucket }, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'dbpilot-e2e-'));
-    const control = await startControl(dir, database);
+    const control = await startControl(dir, database, second, bucket);
     await use(control);
     await control.close();
     rmSync(dir, { recursive: true, force: true });
   },
   ssh: async ({ database }, use) => {
     const ssh = await startSsh(database);
+    await use(ssh);
+    await ssh.close();
+  },
+  secondSsh: async ({ second }, use) => {
+    const ssh = await startSsh(second);
     await use(ssh);
     await ssh.close();
   },
@@ -153,6 +168,27 @@ export const test = base.extend<{ database: FakeServer; control: Control; ssh: S
     { auto: true },
   ],
 });
+
+/** A server that dbpilot already knows. Its host key is confirmed by the real scan. */
+export async function addServer(page: Page, control: Control, ssh: Ssh, name = 'db1'): Promise<void> {
+  await control.signIn(page, 'owner');
+  const scan = await page.request.post(`${control.url}/api/servers/scan`, { data: { host: '127.0.0.1', port: ssh.port } });
+  const { hostKey } = (await scan.json()) as { hostKey: string };
+  const added = await page.request.post(`${control.url}/api/servers`, {
+    data: { name, host: '127.0.0.1', port: ssh.port, username: 'dbpilot', privateKey: ssh.privateKey, hostKey },
+  });
+  expect(added.status()).toBe(201);
+}
+export const succeeded = (page: Page) => expect(page.getByRole('status')).toContainText('Succeeded', { timeout: 20_000 });
+
+export async function createDatabase(page: Page, control: Control): Promise<void> {
+  await page.goto(`${control.url}/databases`);
+  await page.getByRole('link', { name: 'Create database' }).click();
+  await page.getByLabel('Name').fill('shop');
+  await page.getByLabel("Server's own IPv4 address").fill('10.0.0.5');
+  await page.getByRole('button', { name: 'Create database' }).click();
+  await succeeded(page);
+}
 
 /** WCAG 2.2 AA checks that a program can do, in light and dark, and no sideways scrolling at 320 px. */
 export async function expectAccessible(page: Page): Promise<void> {
