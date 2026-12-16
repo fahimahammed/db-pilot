@@ -1,5 +1,6 @@
 import { createHash, X509Certificate } from 'node:crypto';
 import type { Readable } from 'node:stream';
+import { type FakeBucket, writeBackup, writeOplog } from '@dbpilot/backup/testing';
 import { ConnectionLostError, type RemoteSession } from '@dbpilot/core';
 import { LoginRefusedError, type ConnectMongo } from './mongo.ts';
 import { HELPER, type OpenSsh } from './node.ts';
@@ -21,6 +22,9 @@ const SUDOERS = '/etc/sudoers.d/dbpilot-helper';
 const hash = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 type Rules = { ssh: { from: string[] }; clients: string[] };
 type Doc = Record<string, unknown>;
+type State = Pick<FakeServer, 'users' | 'databases'>;
+/** What the fake PBM stored: the data at each moment that a test can restore. */
+const history = new WeakMap<FakeBucket, { at: number; state: State }[]>();
 const codeError = (codeName: string, message = codeName) => Object.assign(new Error(message), { codeName });
 
 /**
@@ -47,6 +51,14 @@ export class FakeServer {
   imported = '';
   busy = false;
   down = false;
+  /** The storage that PBM on this server can reach. */
+  storage: FakeBucket | undefined;
+  backupArgs: { password: string; archive: boolean; storage: Doc } | null = null;
+  agent = { active: 'inactive', enabled: 'disabled' };
+  roles = new Map<string, Doc>();
+  now: () => number = Date.now;
+  /** What PBM says in place of doing its work. */
+  pbmError = '';
   /** Called before each command. Throw to lose the connection before it, or return a function to lose it after. */
   trouble: ((command: string, index: number) => (() => void) | undefined) | undefined;
   #count = 0;
@@ -82,6 +94,15 @@ export class FakeServer {
       this.pending = null;
     }
   };
+
+  /** Saves the data of this moment, and the oplog since `from`, as PBM does every minute. */
+  archive(from: number, to: number): void {
+    if (!this.storage || !this.backupArgs) throw new Error('This server has no backup storage');
+    const saved = history.get(this.storage) ?? [];
+    saved.push({ at: to, state: structuredClone({ users: this.users, databases: this.databases }) });
+    history.set(this.storage, saved);
+    writeOplog(this.storage, String(this.backupArgs.storage['prefix']), this.replicaSet?._id ?? '', from, to);
+  }
 
   #exec(command: string, input: Buffer): { code: number; stdout: string; stderr: string } {
     const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' });
@@ -119,7 +140,7 @@ export class FakeServer {
     const { operationId: id, op, args } = JSON.parse(input.subarray(0, end).toString()) as { operationId: string; op: string; args: Doc };
     const sha = hash(JSON.stringify(args));
     const fail = (error: string) => ({ protocol: 1, ok: false, error });
-    const done = (name = op, receipt = { operationId: id, argsSha256: sha }) => {
+    const done = (name = op, receipt: Doc = { operationId: id, argsSha256: sha }) => {
       this.receipts[name] = receipt;
       this.changes.push(name);
       return { protocol: 1, ok: true };
@@ -128,7 +149,7 @@ export class FakeServer {
       return {
         protocol: 1, ok: true,
         result: {
-          busy: this.busy, kernel: '6.8.0', packages: this.packages, mongod: this.mongod, receipts: this.receipts,
+          busy: this.busy, kernel: '6.8.0', packages: this.packages, mongod: this.mongod, backup: this.agent, receipts: this.receipts,
           firewall: { loaded: this.rules !== null, rollbackPending: this.pending !== null },
         },
       };
@@ -162,7 +183,44 @@ export class FakeServer {
       }
       case 'mongodb.retire':
         this.mongod = { active: 'inactive', enabled: 'disabled' };
+        this.agent = { active: 'inactive', enabled: 'disabled' };
+        this.backupArgs = null;
         return done();
+      case 'backup.install':
+        this.packages['percona-backup-mongodb'] = `${String(args['version'])}-1.noble`;
+        return done();
+      case 'backup.connect': {
+        const wanted = args as unknown as NonNullable<FakeServer['backupArgs']>;
+        if (this.users.get('dbpilot-backup')?.password !== wanted.password) return fail('PBM cannot log in');
+        if (!this.packages['percona-backup-mongodb']) return fail('PBM is not installed');
+        this.backupArgs = wanted;
+        this.agent = { active: 'active', enabled: 'enabled' };
+        return done();
+      }
+      case 'backup.run': {
+        if (this.pbmError) return fail(this.pbmError);
+        if (!this.backupArgs || !this.storage) return fail('this server has no backup storage');
+        const at = Math.floor(this.now() / 1000);
+        const name = writeBackup(this.storage, String(this.backupArgs.storage['prefix']), this.replicaSet?._id ?? '', at);
+        this.archive(at, at + 60);
+        return done(op, { operationId: id, argsSha256: sha, result: name });
+      }
+      case 'backup.restore': {
+        if (this.pbmError) {
+          this.mongod.active = 'inactive';
+          return fail(this.pbmError);
+        }
+        if (!this.backupArgs || !this.storage) return fail('this server has no backup storage');
+        if (args['to'] !== this.replicaSet?._id) return fail('the replica set has another name');
+        const wanted = Date.parse(args['time'] ? `${String(args['time'])}Z` : String(args['backup'])) / 1000;
+        const found = (history.get(this.storage) ?? []).filter((h) => h.at <= wanted + (args['backup'] ? 60 : 0)).at(-1);
+        if (!found) return fail('no base snapshot found');
+        Object.assign(this, structuredClone(found.state));
+        this.databases.set('admin', [{ name: 'pbmConfig' }, { name: 'pbmBackups' }, { name: 'system.users' }]);
+        this.backupArgs = null;
+        this.agent = { active: 'inactive', enabled: 'disabled' };
+        return done(op, { operationId: id, argsSha256: sha, result: '2026-12-16T09:00:00.1Z' });
+      }
       case 'mongodb.import': {
         const body = input.subarray(end + 1);
         if (body.length !== args['bytes']) return fail('only a part of the archive arrived');
@@ -213,17 +271,32 @@ export class FakeServer {
       case 'rotateCertificates':
         this.certificate = new X509Certificate(String(this.configured['certificate'])).toString();
         return {};
-      case 'usersInfo': return { users: this.users.has(String(value)) ? [{ user: value }] : [] };
+      case 'usersInfo':
+        if (value === 1) return { users: [...this.users].map(([user, { roles }]) => ({ user, roles })) };
+        return { users: this.users.has(String(value)) ? [{ user: value }] : [] };
+      case 'rolesInfo': return { roles: this.roles.has(String(value)) ? [{ role: value }] : [] };
+      case 'createRole': case 'updateRole':
+        if ((name === 'createRole') === this.roles.has(String(value))) throw codeError('Location51002');
+        this.roles.set(String(value), command);
+        return {};
+      case 'dropRole': this.roles.delete(String(value)); return {};
       case 'createUser': case 'updateUser':
         if ((name === 'createUser') === this.users.has(String(value))) throw codeError('Location51003');
         this.users.set(String(value), { password: String(command['pwd']), roles: command['roles'] as Doc[] });
         return {};
       case 'dropUser': this.users.delete(String(value)); return {};
+      case 'listDatabases': return { databases: [...new Set([...this.databases.keys()].map((k) => k.split('.')[0]))].map((n) => ({ name: n })) };
       case 'listCollections': return cursor(this.databases.get(database) ?? []);
+      case 'listIndexes': return cursor([{ name: '_id_' }]);
+      case 'count': return { n: this.databases.get(`${database}.${String(value)}`)?.length ?? 1 };
+      case 'drop':
+        this.databases.set(database, (this.databases.get(database) ?? []).filter((c) => c['name'] !== value));
+        return {};
       case 'dropDatabase': this.databases.delete(database); return {};
       case 'update': {
-        const [first] = command['updates'] as { q: Doc; u: { $set: Doc } }[];
-        this.databases.set(`${database}.${String(value)}`, [{ ...first?.q, ...first?.u.$set }]);
+        const [first] = command['updates'] as { q: Doc; u: { $set?: Doc; $currentDate?: Doc } }[];
+        const dates = Object.keys(first?.u.$currentDate ?? {}).map((key) => [key, new Date(this.now())]);
+        this.databases.set(`${database}.${String(value)}`, [{ ...first?.q, ...first?.u.$set, ...Object.fromEntries(dates) }]);
         return {};
       }
       case 'find':

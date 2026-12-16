@@ -79,11 +79,13 @@ export class FakeBucket {
     const prefix = query.get('prefix') ?? '';
     const delimiter = query.get('delimiter');
     const after = query.get('continuation-token') ?? query.get('start-after') ?? '';
-    const entries = [...this.objects.keys()].sort().filter((k) => k.startsWith(prefix)).map((key) => {
+    const names = new Map<string, boolean>();
+    for (const key of [...this.objects.keys()].sort()) {
+      if (!key.startsWith(prefix)) continue;
       const end = delimiter ? key.indexOf(delimiter, prefix.length) : -1;
-      return end === -1 ? { key, folder: false } : { key: key.slice(0, end + 1), folder: true };
-    });
-    const unique = entries.filter((e, i) => e.key > after && entries.findIndex((other) => other.key === e.key) === i);
+      names.set(end === -1 ? key : key.slice(0, end + 1), end !== -1);
+    }
+    const unique = [...names].map(([key, folder]) => ({ key, folder })).filter((e) => e.key > after);
     const page = unique.slice(0, this.pageSize);
     const text = page.map(({ key, folder }) => {
       const name = encodeURIComponent(key).replaceAll('%2F', '/');

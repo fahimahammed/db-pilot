@@ -28,8 +28,10 @@ export interface HelperStatus {
   kernel: string;
   packages: Record<string, string>;
   mongod: { active: string; enabled: string };
+  /** The backup agent. A helper from before backups does not know it. */
+  backup?: { active: string; enabled: string };
   firewall: { loaded: boolean; rollbackPending: boolean };
-  receipts: Record<string, { operationId: string; argsSha256: string; at: string }>;
+  receipts: Record<string, { operationId: string; argsSha256: string; at: string; result?: string }>;
 }
 
 /** The helper takes exactly these bytes, so the controller can tell later whether they were used. */

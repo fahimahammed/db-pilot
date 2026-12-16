@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { ClusterBusyError, ConflictError, type OperationStatus, redact, runOperation, safeText } from '@dbpilot/core';
 import { AuditStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { DatabaseNode, type NodeDeps } from './node.ts';
-import { buildSteps, type OperationType, secretContext, type StepContext } from './operations.ts';
+import { buildSteps, type OperationType } from './operations.ts';
+import { secretContext, type StepContext } from './tools.ts';
 
 export interface ClusterDeps extends NodeDeps {
   db: Database;
@@ -45,11 +46,23 @@ export function planOperation(
   return id;
 }
 
+const BUILD = [
+  'check-server', 'install-helper', 'prepare-system', 'install-mongodb', 'set-firewall', 'configure-mongodb',
+  'start-replica-set', 'create-accounts', 'verify',
+];
+
 /** Steps have fixed keys, so they can be listed without a server. A test compares them with the plans. */
 export const STEP_KEYS: Record<OperationType, string[]> = {
-  create: [
-    'check-server', 'install-helper', 'prepare-system', 'install-mongodb', 'set-firewall', 'configure-mongodb',
-    'start-replica-set', 'create-accounts', 'verify', 'limit-root-access', 'finish',
+  create: [...BUILD, 'limit-root-access', 'finish'],
+  'backup-setup': [
+    'protect-storage', 'install-helper', 'install-backup-agent', 'create-backup-account', 'connect-storage',
+    'first-backup', 'check-backup', 'limit-root-access', 'finish',
+  ],
+  'backup-settings': ['protect-storage'],
+  backup: ['run-backup', 'check-backup', 'keep-backup'],
+  restore: [
+    'check-source', ...BUILD, 'install-backup-agent', 'create-backup-account', 'connect-storage', 'restore-data',
+    'own-passwords', 'check-data', 'limit-root-access', 'finish',
   ],
   access: ['set-firewall', 'finish'],
   'firewall-test': ['lock-out-and-return'],
@@ -59,7 +72,7 @@ export const STEP_KEYS: Record<OperationType, string[]> = {
   'save-user': ['save-user', 'finish'],
   'delete-user': ['delete-user', 'finish'],
   import: ['check-target', 'restore-archive', 'remove-import-user', 'check-data'],
-  delete: ['remove-dns', 'stop-mongodb', 'close-firewall', 'finish'],
+  delete: ['last-backup', 'check-backup', 'keep-backup', 'remove-dns', 'stop-mongodb', 'close-firewall', 'finish'],
   forget: ['remove-dns', 'finish'],
 };
 
@@ -72,6 +85,8 @@ export class Worker {
   readonly #triedAt = new Map<string, number>();
   #timer: NodeJS.Timeout | undefined;
   #stopped = false;
+  /** After an operation ended or paused. */
+  onFinished: () => void = () => {};
 
   constructor(deps: ClusterDeps) {
     this.#deps = deps;
@@ -154,6 +169,7 @@ export class Worker {
         this.#running.delete(clusterId);
         this.#triedAt.set(id, this.#deps.now());
         this.wake();
+        if (!this.#stopped) this.onFinished();
       });
     this.#running.set(clusterId, { node, done });
   }

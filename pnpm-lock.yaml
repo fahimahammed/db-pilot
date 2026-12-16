@@ -290,6 +290,9 @@ importers:
 
   packages/cluster:
     dependencies:
+      '@dbpilot/backup':
+        specifier: workspace:*
+        version: link:../backup
       '@dbpilot/core':
         specifier: workspace:*
         version: link:../core

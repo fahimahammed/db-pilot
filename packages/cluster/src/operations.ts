@@ -3,130 +3,18 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { collectFacts, ConnectionLostError, evaluatePreflight, type Step } from '@dbpilot/core';
-import { type ClusterRecord, ClusterStore, type Database, type KeyRing, type NodeRecord } from '@dbpilot/store';
+import * as backup from './backup-steps.ts';
 import { issueMemberCertificate } from './certificates.ts';
-import { Cloudflare, namesOf, recordsFor } from './dns.ts';
-import { isMongoError, LoginRefusedError, type Mongo, type MongoLogin } from './mongo.ts';
-import { argsHash, type DatabaseNode } from './node.ts';
+import { namesOf, recordsFor } from './dns.ts';
+import { isMongoError, type Mongo } from './mongo.ts';
+import { argsHash } from './node.ts';
+import {
+  ADMIN, type Answer, hasCollections, helperStep, IMPORTER, INSTALL_MS, isPrimary, local, MINUTE, MONITOR, MONITOR_ROLES,
+  type Plan, ROLLBACK_MS, saveUser, secretContext, type StepContext, Tools, userExists, waitForPrimary,
+} from './tools.ts';
 
 export const MONGODB_VERSIONS = ['8.0.40-17'] as const;
-const MINUTE = 60_000;
-/** Longer than the 14 minutes that the helper gives each apt command. */
-const INSTALL_MS = 45 * MINUTE;
-const PRIMARY_WAIT_MS = 60_000;
-const ROLLBACK_MS = 75_000;
-const ADMIN = 'dbpilot-admin';
-const MONITOR = 'dbpilot-monitor';
-const IMPORTER = 'dbpilot-import';
-/** Names that people cannot use for their own users. */
-export const isReservedUser = (name: string): boolean => name.startsWith('dbpilot-') || name === '__system';
-
-export interface Accounts {
-  admin: string;
-  monitor: string;
-}
-export const secretContext = {
-  accounts: (clusterId: string) => `cluster:${clusterId}:accounts`,
-  caKey: (clusterId: string) => `cluster:${clusterId}:ca`,
-  nodeKey: (nodeId: string) => `node:${nodeId}:tls`,
-  operation: (id: string) => `operation:${id}`,
-  dns: 'dns:token',
-};
-
-export interface StepContext {
-  db: Database;
-  keys: KeyRing;
-  now: () => number;
-  fetch: typeof fetch;
-  importsDir: string;
-  wait?: (ms: number) => Promise<unknown>;
-  operationId: string;
-  cluster: ClusterRecord;
-  node: DatabaseNode;
-  params: Record<string, unknown>;
-  secret: string | null;
-  /** Everything here is hidden in errors. Steps can add to it. */
-  secrets: string[];
-}
-
-type Plan = (c: Tools) => Step[];
-type Answer = 'done' | 'not_done' | 'unsure';
-
-/** What the steps share. Desired state is read again for each step, never remembered. */
-class Tools {
-  readonly c: StepContext;
-  readonly clusters: ClusterStore;
-  readonly wait: (ms: number) => Promise<unknown>;
-
-  constructor(c: StepContext) {
-    this.c = c;
-    this.clusters = new ClusterStore(c.db);
-    this.wait = c.wait ?? ((ms) => sleep(ms));
-    if (c.secret) c.secrets.push(c.secret);
-    const { admin, monitor } = this.accounts();
-    c.secrets.push(admin, monitor);
-  }
-
-  get cluster(): ClusterRecord {
-    return this.clusters.get(this.c.cluster.id);
-  }
-  get member(): NodeRecord {
-    return this.clusters.node(this.c.cluster.id);
-  }
-  text(name: string): string {
-    const value = this.c.params[name];
-    if (typeof value !== 'string') throw new Error(`The operation has no ${name}`);
-    return value;
-  }
-  accounts(): Accounts {
-    const { id, accountsSealed } = this.c.cluster;
-    return JSON.parse(this.c.keys.unseal(accountsSealed, secretContext.accounts(id))) as Accounts;
-  }
-  as<T>(login: MongoLogin | null, work: (m: Mongo) => Promise<T>): Promise<T> {
-    return this.c.node.mongo(this.cluster.caCertificate, login, work);
-  }
-  asAdmin<T>(work: (m: Mongo) => Promise<T>): Promise<T> {
-    return this.as({ username: ADMIN, password: this.accounts().admin }, work);
-  }
-  canLogIn(username: string, password: string): Promise<boolean> {
-    return this.as({ username, password }, async (m) => {
-      await m.command('admin', { ping: 1 });
-      return true;
-    }).catch((error: unknown) => {
-      if (error instanceof LoginRefusedError) return false;
-      throw error;
-    });
-  }
-  async helper(op: string, args: object = {}, timeoutMs?: number): Promise<void> {
-    await this.c.node.installHelper();
-    await this.c.node.helper(this.c.operationId, op, args, timeoutMs === undefined ? {} : { timeoutMs });
-  }
-  cloudflare(): { api: Cloudflare; zone: string; zoneId: string } {
-    const settings = this.clusters.dns();
-    if (!settings) throw new Error('Cloudflare is not set up any more');
-    const token = this.c.keys.unseal(settings.tokenSealed, secretContext.dns);
-    this.c.secrets.push(token);
-    return { api: new Cloudflare(token, this.c.fetch), zone: settings.zone, zoneId: settings.zoneId };
-  }
-  get mark(): string {
-    return `dbpilot:${this.c.cluster.id}`;
-  }
-}
-
-/** Work that only this program has to remember. It is done as soon as `run` returns. */
-function local(key: string, run: () => void | Promise<void>): Step {
-  let finished = false;
-  return {
-    key,
-    run: async () => {
-      await run();
-      finished = true;
-    },
-    check: async () => (finished ? 'done' : 'not_done'),
-  };
-}
 
 const preflight = ({ c }: Tools): Step =>
   local('check-server', async () => {
@@ -136,15 +24,16 @@ const preflight = ({ c }: Tools): Step =>
 
 const installHelper = ({ c }: Tools): Step => ({
   key: 'install-helper',
-  run: () => c.node.installHelper(),
+  run: async () => {
+    await c.node.installHelper();
+    if (!(await c.node.helperIsCurrent())) {
+      throw new Error(
+        'The helper on this server is from an older dbpilot, and the login user has no full sudo to replace it. ' +
+        'Give it full sudo again with section B of docs/04-setup-guide.md, then continue. dbpilot takes it away again at the end.',
+      );
+    }
+  },
   check: async () => ((await c.node.helperIsCurrent()) ? 'done' : 'not_done'),
-});
-
-/** For operations of the helper whose receipt is the whole answer. */
-const helperStep = (t: Tools, key: string, op: string, args: object, timeoutMs: number): Step => ({
-  key,
-  run: () => t.helper(op, args, timeoutMs),
-  check: async () => ((await t.c.node.status()).receipts[op]?.argsSha256 === argsHash(args) ? 'done' : 'not_done'),
 });
 
 const installMongo = (t: Tools): Step => {
@@ -218,21 +107,6 @@ const configure = (t: Tools, key = 'configure-mongodb'): Step => ({
   },
 });
 
-async function isPrimary(m: Mongo, name: string): Promise<boolean> {
-  const hello = await m.command('admin', { hello: 1 });
-  if (hello['setName'] !== undefined && hello['setName'] !== name) {
-    throw new Error('This MongoDB belongs to another replica set');
-  }
-  return hello['setName'] === name && hello['isWritablePrimary'] === true;
-}
-
-async function waitForPrimary(t: Tools, m: Mongo): Promise<void> {
-  for (let waited = 0; !(await isPrimary(m, t.cluster.name)); waited += 1000) {
-    if (waited >= PRIMARY_WAIT_MS) throw new Error('The replica set has no primary after 60 seconds');
-    await t.wait(1000);
-  }
-}
-
 /** With localhost access before the first user exists, MongoDB allows exactly this and the first user. */
 const startReplicaSet = (t: Tools): Step => ({
   key: 'start-replica-set',
@@ -248,12 +122,6 @@ const startReplicaSet = (t: Tools): Step => ({
   check: () => t.as(null, async (m): Promise<Answer> => ((await isPrimary(m, t.cluster.name)) ? 'done' : 'not_done')),
 });
 
-async function saveUser(m: Mongo, username: string, password: string, roles: { role: string; db: string }[]) {
-  const { users } = (await m.command('admin', { usersInfo: username })) as unknown as { users: unknown[] };
-  const command = users.length > 0 ? { updateUser: username } : { createUser: username };
-  await m.command('admin', { ...command, pwd: password, roles, writeConcern: { w: 'majority' } });
-}
-
 const accounts = (t: Tools): Step => {
   const { admin, monitor } = t.accounts();
   return {
@@ -266,7 +134,7 @@ const accounts = (t: Tools): Step => {
           }));
       }
       await t.asAdmin((m) =>
-        saveUser(m, MONITOR, monitor, [{ role: 'clusterMonitor', db: 'admin' }, { role: 'read', db: 'local' }]));
+        saveUser(m, MONITOR, monitor, MONITOR_ROLES));
     },
     check: async () =>
       ((await t.canLogIn(ADMIN, admin)) && (await t.canLogIn(MONITOR, monitor)) ? 'done' : 'not_done'),
@@ -292,7 +160,9 @@ const verify = (t: Tools): Step =>
 
 const limitRoot = ({ c }: Tools): Step => ({
   key: 'limit-root-access',
-  run: () => c.node.removeFullRoot(),
+  run: async () => {
+    if (await c.node.hasFullRoot()) await c.node.removeFullRoot();
+  },
   check: async () => ((await c.node.hasFullRoot()) ? 'not_done' : 'done'),
 });
 
@@ -448,11 +318,6 @@ const readMark = async (t: Tools, m: Mongo): Promise<ImportMark | undefined> => 
   return (answer['cursor'] as { firstBatch: ImportMark[] }).firstBatch[0];
 };
 
-const hasCollections = async (m: Mongo, database: string): Promise<boolean> => {
-  const found = await m.command(database, { listCollections: 1, nameOnly: true });
-  return (found['cursor'] as { firstBatch: unknown[] }).firstBatch.length > 0;
-};
-
 /** The mark says that this operation may empty the database again, because it was empty before. */
 const reserveDatabase = (t: Tools): Step => ({
   key: 'check-target',
@@ -513,9 +378,6 @@ const checkImported = (t: Tools): Step => ({
   check: async () => ((await t.asAdmin((m) => hasCollections(m, t.text('to')))) ? 'done' : 'not_done'),
 });
 
-const userExists = async (m: Mongo, username: string): Promise<boolean> =>
-  ((await m.command('admin', { usersInfo: username }))['users'] as unknown[]).length > 0;
-
 const dropUser = (t: Tools, key: string, username: string): Step => ({
   key,
   run: () =>
@@ -525,23 +387,51 @@ const dropUser = (t: Tools, key: string, username: string): Step => ({
   check: () => t.asAdmin(async (m): Promise<Answer> => ((await userExists(m, username)) ? 'not_done' : 'done')),
 });
 
+const build = (t: Tools): Step[] => [
+  preflight(t),
+  installHelper(t),
+  helperStep(t, 'prepare-system', 'system.prepare', {}, INSTALL_MS),
+  installMongo(t),
+  firewall(t),
+  configure(t),
+  startReplicaSet(t),
+  accounts(t),
+  verify(t),
+];
+const isReady = (t: Tools): Step =>
+  local('finish', () => {
+    t.clusters.rulesApplied(t.cluster.id);
+    t.clusters.setStatus(t.cluster.id, 'ready');
+  });
+
 /** Every operation that changes a cluster, with its steps in order. */
 export const PLANS = {
-  create: (t) => [
-    preflight(t),
+  create: (t) => [...build(t), limitRoot(t), isReady(t)],
+  'backup-setup': (t) => [
+    backup.protect(t),
     installHelper(t),
-    helperStep(t, 'prepare-system', 'system.prepare', {}, INSTALL_MS),
-    installMongo(t),
-    firewall(t),
-    configure(t),
-    startReplicaSet(t),
-    accounts(t),
-    verify(t),
+    backup.installAgent(t),
+    backup.createAccount(t),
+    backup.connect(t, t.cluster.id),
+    backup.run(t, 'first-backup'),
+    backup.checkBackup(t),
     limitRoot(t),
-    local('finish', () => {
-      t.clusters.rulesApplied(t.cluster.id);
-      t.clusters.setStatus(t.cluster.id, 'ready');
-    }),
+    local('finish', () => t.backups.setState(t.cluster.id, 'ready')),
+  ],
+  'backup-settings': (t) => [backup.protect(t)],
+  backup: (t) => [backup.run(t, 'run-backup'), backup.checkBackup(t), backup.keepBackup(t)],
+  /** The new database is built first, so it has its own certificate, firewall and accounts. */
+  restore: (t) => [
+    backup.checkSource(t),
+    ...build(t),
+    backup.installAgent(t),
+    backup.createAccount(t),
+    backup.connect(t, t.text('sourceId')),
+    backup.restoreData(t),
+    backup.ownPasswords(t),
+    backup.checkData(t),
+    limitRoot(t),
+    isReady(t),
   ],
   access: (t) => [firewall(t), local('finish', () => t.clusters.rulesApplied(t.cluster.id))],
   'firewall-test': (t) => [lockOut(t)],
@@ -582,6 +472,9 @@ export const PLANS = {
   ],
   import: (t) => [reserveDatabase(t), restoreArchive(t), dropUser(t, 'remove-import-user', IMPORTER), checkImported(t)],
   delete: (t) => [
+    ...(t.c.params['lastBackup'] === true
+      ? [backup.run(t, 'last-backup'), backup.checkBackup(t), backup.keepBackup(t)]
+      : ['last-backup', 'check-backup', 'keep-backup'].map((key) => local(key, () => {}))),
     removeRecords(t),
     onlyWithHelper(t, helperStep(t, 'stop-mongodb', 'mongodb.retire', {}, 5 * MINUTE)),
     closeFirewall(t),

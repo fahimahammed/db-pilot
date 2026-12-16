@@ -6,7 +6,8 @@ import { AuditStore, ClusterStore, type Database, KeyRing, openDatabase, ServerS
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type NewCluster, planCluster } from './create.ts';
 import { Monitor } from './monitor.ts';
-import { PLANS, buildSteps, type OperationType, secretContext } from './operations.ts';
+import { PLANS, buildSteps, type OperationType } from './operations.ts';
+import { secretContext } from './tools.ts';
 import { DatabaseNode } from './node.ts';
 import { FakeServer } from './testing.ts';
 import { type ClusterDeps, planOperation, STEP_KEYS, Worker } from './worker.ts';
@@ -99,10 +100,10 @@ test('the listed step keys are the real ones', async () => {
   const id = await create();
   clusters.addUser({ clusterId: id, username: 'app', database: 'shop', role: 'read' });
   const node = new DatabaseNode(new ServerStore(db).get('s1'), deps);
-  for (const type of Object.keys(PLANS) as OperationType[]) {
+  for (const type of Object.keys(PLANS) as OperationType[]) for (const lastBackup of [true, false]) {
     const steps = buildSteps(type, {
       ...deps, operationId: 'x', cluster: clusters.get(id), node, secret: 'p', secrets: [],
-      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', previousCertificate: '' },
+      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', previousCertificate: '', sourceId: id, lastBackup },
     });
     expect([type, steps.map((s) => s.key)]).toEqual([type, STEP_KEYS[type]]);
   }

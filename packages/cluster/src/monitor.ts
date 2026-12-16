@@ -1,8 +1,11 @@
 import { safeText } from '@dbpilot/core';
-import { AuditStore, type ClusterRecord, ClusterStore, ServerStore } from '@dbpilot/store';
+import { AuditStore, BackupStore, type ClusterRecord, ClusterStore, ServerStore } from '@dbpilot/store';
+import { BackupKeeper } from './backup-keeper.ts';
+import { ControllerBackup } from './controller-backup.ts';
 import { type Metrics, type Sample, takeSample } from './metrics.ts';
+import type { Mongo } from './mongo.ts';
 import { DatabaseNode } from './node.ts';
-import { type Accounts, secretContext } from './operations.ts';
+import { type Accounts, MONITOR, secretContext } from './tools.ts';
 import { type ClusterDeps, planOperation, type Worker } from './worker.ts';
 
 const MINUTE = 60_000;
@@ -26,10 +29,16 @@ export async function resolveDomain(deps: Pick<ClusterDeps, 'resolve'>, domain: 
   return found;
 }
 
+/** A restored database shows with this document which minute it really has. MongoDB's own clock counts. */
+const writeClock = (m: Mongo) =>
+  m.command('dbpilot', { update: 'markers', updates: [{ q: { _id: 'clock' }, u: { $currentDate: { at: true } }, upsert: true }] });
+
 /** Regular work: reads how clusters are, follows domains in access rules, and renews certificates. */
 export class Monitor {
   readonly #deps: ClusterDeps;
   readonly #worker: Worker;
+  readonly backups: BackupKeeper;
+  readonly controllerBackup: ControllerBackup;
   readonly #clusters: ClusterStore;
   readonly #samples = new Map<string, Sample>();
   readonly #problems = new Map<string, string>();
@@ -43,12 +52,29 @@ export class Monitor {
     this.#deps = deps;
     this.#worker = worker;
     this.#clusters = new ClusterStore(deps.db);
+    this.controllerBackup = new ControllerBackup(deps);
+    this.backups = new BackupKeeper(
+      deps,
+      (id) => this.#samples.has(id) && !this.#problems.has(id),
+      (cluster) => this.#plan(cluster, 'backup', () => ({ label: '', keep: false })),
+    );
   }
 
   start(): void {
     this.#every(MINUTE, () => this.measureAll());
     this.#every(5 * MINUTE, () => this.followDomains());
     this.#every(60 * MINUTE, async () => this.renewCertificates());
+    this.#every(MINUTE, async () => {
+      await this.backups.lookAll();
+      if (!this.#stopped) this.backups.planDue();
+    });
+    this.#every(60 * MINUTE, () => this.backups.expireAll());
+    const save = async (): Promise<void> => void (await this.controllerBackup.run());
+    this.#every(60 * MINUTE, save);
+    this.#worker.onFinished = () => {
+      const done = save().finally(() => this.#working.delete(done));
+      this.#working.add(done);
+    };
   }
 
   #every(ms: number, work: () => Promise<void>): void {
@@ -80,8 +106,10 @@ export class Monitor {
   }
 
   async #measure(cluster: ClusterRecord): Promise<void> {
-    // An operation can restart MongoDB or the firewall. That is not a problem to report.
-    if (this.#worker.isBusy(cluster.id) || this.#stopped) return;
+    // An operation can restart MongoDB or the firewall. That is not a problem to report. Only a
+    // backup changes nothing, and it can take hours.
+    const busyWith = this.#worker.unfinished(cluster.id)?.type;
+    if ((busyWith !== undefined && busyWith !== 'backup') || this.#stopped) return;
     const server = new ServerStore(this.#deps.db).get(this.#clusters.node(cluster.id).serverId);
     const node = new DatabaseNode(server, this.#deps);
     this.#open.add(node);
@@ -89,9 +117,12 @@ export class Monitor {
       const accounts = JSON.parse(
         this.#deps.keys.unseal(cluster.accountsSealed, secretContext.accounts(cluster.id)),
       ) as Accounts;
-      const login = { username: 'dbpilot-monitor', password: accounts.monitor };
+      const login = { username: MONITOR, password: accounts.monitor };
       const previous = this.#samples.get(cluster.id);
       this.#samples.set(cluster.id, await takeSample(node, cluster.caCertificate, login, previous, this.#deps.now));
+      if (new BackupStore(this.#deps.db).settings(cluster.id)?.state === 'ready') {
+        await node.mongo(cluster.caCertificate, login, writeClock);
+      }
       this.#problems.delete(cluster.id);
     } catch (error) {
       if (!this.#stopped) this.#problems.set(cluster.id, safeText(error instanceof Error ? error.message : String(error)));
@@ -137,7 +168,7 @@ export class Monitor {
   }
 
   /** Does nothing while the cluster is busy. The next round tries again. */
-  #plan(cluster: ClusterRecord, type: 'access' | 'certificate', prepare: () => Record<string, unknown>): boolean {
+  #plan(cluster: ClusterRecord, type: 'access' | 'certificate' | 'backup', prepare: () => Record<string, unknown>): boolean {
     const planned = this.#deps.db
       .transaction(() => {
         if (this.#worker.isBusy(cluster.id)) return false;

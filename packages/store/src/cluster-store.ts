@@ -112,6 +112,10 @@ export class ClusterStore {
     this.#db.prepare('UPDATE clusters SET status = ? WHERE id = ?').run(status, id);
   }
 
+  setAccounts(id: string, accountsSealed: Buffer): void {
+    this.#db.prepare('UPDATE clusters SET accounts_sealed = ? WHERE id = ?').run(accountsSealed, id);
+  }
+
   setMaxConnections(id: string, maxConnections: number): void {
     this.#db.prepare('UPDATE clusters SET max_connections = ? WHERE id = ?').run(maxConnections, id);
   }
@@ -171,6 +175,16 @@ export class ClusterStore {
            VALUES (@clusterId, @username, @database, @role, 'saving', @createdAt)`,
         )
         .run({ ...u, createdAt: new Date().toISOString() }));
+  }
+
+  /** A user that was already in restored data. */
+  adoptUser(u: Omit<DbUserRecord, 'state'>): void {
+    this.#db
+      .prepare(
+        `INSERT INTO db_users (cluster_id, username, database, role, state, created_at)
+         VALUES (@clusterId, @username, @database, @role, 'ready', @createdAt) ON CONFLICT (cluster_id, username) DO NOTHING`,
+      )
+      .run({ ...u, createdAt: new Date().toISOString() });
   }
 
   setUserState(clusterId: string, username: string, state: ItemState): void {

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": { ".": "./src/index.ts", "./testing": "./src/testing.ts" },
   "dependencies": {
+    "@dbpilot/backup": "workspace:*",
     "@dbpilot/core": "workspace:*",
     "@dbpilot/ssh": "workspace:*",
     "@dbpilot/store": "workspace:*",
