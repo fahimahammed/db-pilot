@@ -127,10 +127,14 @@ export function userReset(deps: CliDeps, email: string): number {
 export function keyRecover(deps: CliDeps): Promise<number> {
   return reportErrors(deps, async () => {
     const recoveryKey = await deps.ask('Recovery key: ');
-    KeyRing.recover(deps.db, deps.masterKeyFile, recoveryKey);
-    new AuditStore(deps.db).record({
-      actor: 'local command', action: 'master_key.recover', result: 'ok',
-    });
+    deps.db
+      .transaction(() => {
+        KeyRing.recover(deps.db, deps.masterKeyFile, recoveryKey);
+        new AuditStore(deps.db).record({
+          actor: 'local command', action: 'master_key.recover', result: 'ok',
+        });
+      })
+      .immediate();
     deps.print(`Saved a new master key in ${deps.masterKeyFile}. The recovery key still works.`);
     return 0;
   });

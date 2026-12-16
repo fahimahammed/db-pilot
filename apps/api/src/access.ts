@@ -1,6 +1,6 @@
 import { ROLES, type Role } from '@dbpilot/core';
 import type { AccessStore, AuditStore } from '@dbpilot/store';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyRequest } from 'fastify';
 import { HttpError } from './http-error.ts';
 
 export const SESSION_COOKIE = 'dbpilot_session';
@@ -35,13 +35,16 @@ export function actorOf(req: FastifyRequest): Actor {
   return req.actorOrNull;
 }
 
-export function accessHook(access: AccessStore, audit: AuditStore, now: () => number) {
-  return async (req: FastifyRequest, _reply: FastifyReply): Promise<void> => {
-    if (req.is404) return;
-    refuseOtherSites(req);
-
+/**
+ * Finds out who is calling and whether they may call this route. It reads the current state
+ * every time, so call it again after waiting for anything: rights can end in between.
+ */
+export function authorizer(access: AccessStore, audit: AuditStore, now: () => number) {
+  return (req: FastifyRequest): void => {
+    req.actorOrNull = null;
+    req.sessionToken = null;
     const { access: rule = [], sessionOnly = false } = req.routeOptions.config;
-    if (rule === 'public') return;
+    if (req.is404 || rule === 'public') return;
 
     const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     const cookie = req.cookies[SESSION_COOKIE];
@@ -88,11 +91,19 @@ export function accessHook(access: AccessStore, audit: AuditStore, now: () => nu
   };
 }
 
-/** Browsers send Origin with every request that changes something. Other programs may leave it out. */
-function refuseOtherSites(req: FastifyRequest): void {
-  const { origin, host } = req.headers;
+/**
+ * Accepts only names that really mean this controller. Another website can point its own name at
+ * 127.0.0.1 (DNS rebinding), and its page would then look like a page of ours.
+ */
+export function refuseOtherSites(req: FastifyRequest, publicUrl: URL | null): void {
+  const { origin, host = '' } = req.headers;
+  const name = host.replace(/:\d+$/, '').toLowerCase();
+  if (name !== 'localhost' && name !== '127.0.0.1' && host.toLowerCase() !== publicUrl?.host) {
+    throw new HttpError(403, 'unknown_host', 'This address is not configured for dbpilot');
+  }
+  // Browsers send Origin with every request that changes something. Other programs may leave it out.
   if (req.method === 'GET' || origin === undefined) return;
-  if (!URL.canParse(origin) || new URL(origin).host !== host) {
+  if (!URL.canParse(origin) || new URL(origin).host !== host.toLowerCase()) {
     throw new HttpError(403, 'other_site', 'This request came from another website');
   }
 }

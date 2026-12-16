@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AccessStore, openDatabase, SqliteOperationStore } from '@dbpilot/store';
+import { AccessStore, AuditStore, openDatabase, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type Controller, type ControllerOptions, startController } from './controller.ts';
 
@@ -21,7 +22,7 @@ afterEach(async () => {
 const start = async (change: Partial<ControllerOptions> = {}) => {
   const controller = await startController({
     dataDir: join(dir, 'state'), masterKeyFile: join(dir, 'state', 'master.key'), port: 0,
-    secureCookies: false, logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
+    publicUrl: null, logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
     ...change,
   });
   running.push(controller);
@@ -87,4 +88,25 @@ test('the lease is renewed, and losing it is reported', async () => {
   vi.advanceTimersByTime(30_000);
   expect(onLeaseLost).toHaveBeenCalledTimes(1);
   db.close();
+});
+
+test('a stop waits for a request that is still working', async () => {
+  const controller = await start();
+  const db = openDatabase(join(dir, 'state'));
+  const access = new AccessStore(db);
+  const { id } = access.createUser({ email: 'o@example.com', role: 'owner' });
+  const { token } = access.createToken({ userId: id, name: 't', role: 'owner' }, Date.now(), 60_000);
+  // A port where something listens but never speaks SSH, then hangs up.
+  const silent = createServer((socket) => { setTimeout(() => socket.destroy(), 400); });
+  await new Promise<void>((done) => silent.listen(0, '127.0.0.1', done));
+  const response = fetch(`${controller.url}/api/servers/scan`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ host: '127.0.0.1', port: (silent.address() as AddressInfo).port }),
+  });
+  await new Promise((done) => setTimeout(done, 150));
+  await controller.stop();
+  expect((await response).status).toBe(502);
+  expect(new AuditStore(db).list({ limit: 1 })[0]).toMatchObject({ action: 'server.scan', result: 'failed' });
+  db.close();
+  silent.close();
 });

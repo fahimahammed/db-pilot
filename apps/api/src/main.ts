@@ -11,6 +11,14 @@ function portFrom(text: string | undefined): number {
   return port;
 }
 
+function publicUrlFrom(text: string | undefined): URL | null {
+  if (!text) return null;
+  if (!URL.canParse(text) || new URL(text).protocol !== 'https:') {
+    throw new Error('DBPILOT_PUBLIC_URL must be an address that starts with https://');
+  }
+  return new URL(text);
+}
+
 let controller: Controller | undefined;
 async function shutDown(code: number): Promise<void> {
   // Do not wait forever for a server that does not answer.
@@ -23,7 +31,7 @@ try {
   controller = await startController({
     ...pathsFrom(env),
     port: portFrom(env['DBPILOT_PORT']),
-    secureCookies: (env['DBPILOT_PUBLIC_URL'] ?? '').startsWith('https://'),
+    publicUrl: publicUrlFrom(env['DBPILOT_PUBLIC_URL']),
     logger: { level: env['DBPILOT_LOG_LEVEL'] || 'info' },
     print: (line) => console.log(line),
     onLeaseLost: () => {

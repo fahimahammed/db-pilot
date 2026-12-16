@@ -7,7 +7,7 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | Adding and checking servers works from source. The rest is *target* |
+| D. Run dbpilot on the control VPS | Servers and the API work from source. The rest is *target* |
 | E. Create your first database | *Target*, Phase 1 and 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.
@@ -166,7 +166,7 @@ The first start prints a **setup code**. Only someone who can read it can create
 | `DBPILOT_DATA_DIR` | `~/.dbpilot` | Folder for the database |
 | `DBPILOT_MASTER_KEY_FILE` | `master.key` in that folder | Key that decrypts stored secrets. Never keep it together with a database backup |
 | `DBPILOT_PORT` | `3000` | Port on `127.0.0.1` |
-| `DBPILOT_PUBLIC_URL` | empty | Set your `https://` address once HTTPS is in front. Cookies then need HTTPS |
+| `DBPILOT_PUBLIC_URL` | empty | Your `https://` address, only when a proxy on this computer provides HTTPS. dbpilot then accepts that name, believes the visitor address the proxy reports, and needs HTTPS for cookies |
 | `DBPILOT_LOG_LEVEL` | `info` | `warn` gives fewer lines |
 
 Everyone needs 2FA. Help for lockouts, on the control VPS:
@@ -176,7 +176,24 @@ Everyone needs 2FA. Help for lockouts, on the control VPS:
 | Lost password, authenticator and backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
 | Lost `master.key` | `pnpm dbpilot key recover` asks for the recovery key |
 
-Create the recovery key right after setup with `POST /api/recovery-key`, and store it offline. **Without `master.key` and without a recovery key, stored secrets are lost.**
+**Create the owner.** Until the web console exists, use `curl` in a second terminal on the control VPS. `read` keeps the password out of your shell history:
+
+```bash
+API=http://127.0.0.1:3000/api; JAR=$(mktemp)
+post() { curl -sS -b "$JAR" -c "$JAR" -H 'content-type: application/json' --data-binary @- "$API/$1"; echo; }
+read -rp 'Setup code: ' CODE; read -rp 'Email: ' EMAIL; read -rsp 'Password (12 or more characters, no " or \\): ' PASS; echo
+
+echo "{\"setupCode\":\"$CODE\",\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" | post setup
+curl -sS -b "$JAR" -X POST "$API/2fa/enroll"; echo      # add this secret to your authenticator app
+read -rp '6-digit code: ' TOTP
+echo "{\"code\":\"$TOTP\"}" | post 2fa/confirm              # store the 10 backup codes
+curl -sS -b "$JAR" -X POST "$API/recovery-key"; echo    # store this key offline
+rm "$JAR"; unset PASS
+```
+
+**Keep the recovery key offline.** If `master.key` is lost and there is no recovery key, dbpilot does not start and its stored secrets cannot be read by anyone. The only way on is an empty data folder, where you add every server again. Your MongoDB servers are not affected.
+
+Sign-in attempts are limited for each address. Everyone who comes through an SSH tunnel counts as one address, so 20 wrong attempts make all of them wait up to 15 minutes.
 
 ### Open the console from your PC
 

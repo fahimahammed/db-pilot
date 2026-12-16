@@ -58,6 +58,11 @@ export class AccessStore {
     this.#db = db;
   }
 
+  /** Wrong 2FA codes are counted under this key. */
+  static codeFailureKey(userId: string): string {
+    return `2fa:${userId}`;
+  }
+
   // Users
 
   hasUsers(): boolean {
@@ -134,6 +139,7 @@ export class AccessStore {
       for (const table of ['sessions', 'api_tokens', 'backup_codes', 'invites']) {
         this.#db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
       }
+      this.clearFailures(AccessStore.codeFailureKey(id));
     });
   }
 
@@ -193,6 +199,13 @@ export class AccessStore {
       )
       .run(userId, sha256(code), nowMs + ttlMs);
     return code;
+  }
+
+  findInvite(code: string, nowMs: number): string | undefined {
+    return this.#db
+      .prepare('SELECT user_id FROM invites WHERE hash = ? AND expires_at > ?')
+      .pluck()
+      .get(sha256(code), nowMs) as string | undefined;
   }
 
   /** Uses up the invite and returns its user. */

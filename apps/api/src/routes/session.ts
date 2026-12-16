@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ROLES } from '@dbpilot/core';
+import { AccessStore } from '@dbpilot/store';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { actorOf, ANY_ROLE, SESSION_COOKIE } from '../access.ts';
@@ -29,7 +30,7 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
       path: '/',
       httpOnly: true,
       sameSite: 'strict',
-      secure: deps.secureCookies,
+      secure: deps.publicUrl?.protocol === 'https:',
       maxAge: ttlMs / 1000,
     });
   };
@@ -106,10 +107,18 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
       if (!(await verifyPassword(password, user?.passwordHash ?? null)) || !user) {
         throw refused(req, 'session.create', 'The email or password is not right', user);
       }
+      const session = change(req, { action: 'session.password', actor: user }, () => {
+        // The account may have been reset or removed while the password was checked.
+        const current = access.findByEmail(email);
+        if (current?.id !== user.id || current.passwordHash !== user.passwordHash) {
+          throw new HttpError(401, 'refused', 'This account just changed. Sign in again');
+        }
+        access.clearFailures(emailKey);
+        return { token: startPending(user.id), enrolled: current.totpConfirmed };
+      });
       byAddress.passed();
-      access.clearFailures(emailKey);
-      setCookie(reply, startPending(user.id), PENDING_SESSION_MS);
-      return { next: user.totpConfirmed ? ('verify_2fa' as const) : ('enroll_2fa' as const) };
+      setCookie(reply, session.token, PENDING_SESSION_MS);
+      return { next: session.enrolled ? ('verify_2fa' as const) : ('enroll_2fa' as const) };
     },
   );
 
@@ -125,16 +134,16 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
     async (req, reply) => {
       const attempt = limitAddress(req);
       const passwordHash = await hashPassword(req.body.password);
-      const userId = access.useInvite(req.body.code, now());
-      if (userId === undefined) {
-        throw refused(req, 'invite.accept', 'This invite code is not right, or it is too old');
-      }
-      attempt.passed();
+      const notValid = 'This invite code is not right, or it is too old';
+      const userId = access.findInvite(req.body.code, now());
+      if (userId === undefined) throw refused(req, 'invite.accept', notValid);
       const { id, email } = access.getUser(userId);
       const token = change(req, { action: 'invite.accept', actor: { id, email } }, () => {
+        if (!access.useInvite(req.body.code, now())) throw new HttpError(401, 'refused', notValid);
         access.setPassword(id, passwordHash);
         return startPending(id);
       });
+      attempt.passed();
       setCookie(reply, token, PENDING_SESSION_MS);
       return { next: 'enroll_2fa' as const };
     },
@@ -146,6 +155,7 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
     return user;
   };
   const totpContext = (userId: string): string => `user:${userId}:totp`;
+  const codesKeyOf = (userId: string): string => AccessStore.codeFailureKey(userId);
 
   app.post(
     '/api/2fa/enroll',
@@ -173,7 +183,7 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
     async (req, reply) => {
       const user = notYetEnrolled(actorOf(req).id);
       if (!user.totpSealed) throw new HttpError(409, 'not_enrolled', 'Start the 2FA setup first');
-      const codesKey = `2fa:${user.id}`;
+      const codesKey = codesKeyOf(user.id);
       limit(codesKey, LIMITS.codesPerUser);
       const secret = keys.unseal(user.totpSealed, totpContext(user.id));
       const step = matchTotp(secret, req.body.code.trim(), now(), user.totpLastStep);
@@ -200,7 +210,7 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
       if (!user.totpConfirmed || !user.totpSealed) {
         throw new HttpError(409, 'not_enrolled', 'Set up 2FA first');
       }
-      const codesKey = `2fa:${user.id}`;
+      const codesKey = codesKeyOf(user.id);
       limit(codesKey, LIMITS.codesPerUser);
       const secret = keys.unseal(user.totpSealed, totpContext(user.id));
       const step = matchTotp(secret, req.body.code.trim(), now(), user.totpLastStep);

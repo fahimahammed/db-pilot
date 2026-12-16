@@ -61,7 +61,7 @@ test('setup, 2FA, sign out and sign in again', async () => {
 test('the session cookie is protected', async () => {
   const { set } = await setup();
   expect(set).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/' });
-  const secure = await testApp({ secureCookies: true });
+  const secure = await testApp({ publicUrl: new URL('https://localhost') });
   const response = await secure.call('POST', '/api/setup', { body: { setupCode: SETUP_CODE, email, password: PASSWORD } });
   expect(response.set).toMatchObject({ secure: true });
   await secure.close();
@@ -213,6 +213,7 @@ test.each([
   ['short password', { password: 'hunter2!' }],
   ['bad email', { email: 'hunter2!' }],
   ['unknown field', { extra: 'hunter2!' }],
+  ['unknown field name', { 'hunter2!': 1 }],
 ])('bad input is explained but never repeated: %s', async (_name, change) => {
   const response = await setup(change);
   expect(response.status).toBe(400);
@@ -231,12 +232,14 @@ test('broken JSON is never repeated', async () => {
 
 test('sign-ins are recorded', async () => {
   await ready();
+  await login();
   await login({ password: 'wrong password' });
   await login({ email: 'my-password@example.com' });
   const events = t.audit.list({ limit: 20 }).map((e) => `${e.actor} ${e.action} ${e.result}`);
   expect(events).toEqual([
     'unknown session.create refused',
     `${email} session.create refused`,
+    `${email} session.password ok`,
     `${email} 2fa.confirm ok`,
     `${email} setup ok`,
   ]);
@@ -258,4 +261,18 @@ test('no secret reaches the logs, the audit log or the database', async () => {
     expect(s).toBeTruthy();
     for (const place of places) expect(place.includes(s ?? '')).toBe(false);
   }
+});
+
+test('a reset also clears the 2FA limit', async () => {
+  const { secret: _old } = await ready();
+  for (let i = 0; i < 10; i++) {
+    const { cookie } = await login();
+    await t.call('POST', '/api/session/2fa', { cookie, body: { code: '000000' } });
+  }
+  const { id } = t.access.listUsers()[0] ?? { id: '' };
+  t.access.resetUser(id);
+  const code = t.access.createInvite(id, t.clock.now, MINUTE);
+  const { cookie } = await t.call('POST', '/api/invites/accept', { body: { code, password: PASSWORD } });
+  const { body } = await t.call('POST', '/api/2fa/enroll', { cookie });
+  expect((await t.call('POST', '/api/2fa/confirm', { cookie, body: { code: totp(body.secret) } })).status).toBe(200);
 });

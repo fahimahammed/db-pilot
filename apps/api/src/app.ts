@@ -12,7 +12,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { accessHook, ANY_ROLE } from './access.ts';
+import { ANY_ROLE, authorizer, refuseOtherSites } from './access.ts';
 import { HttpError } from './http-error.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { serverRoutes } from './routes/servers.ts';
@@ -23,8 +23,8 @@ export interface AppDeps {
   keys: KeyRing;
   /** Needed to create the first owner. Null when dbpilot is already set up. */
   setupCode: string | null;
-  /** True when people reach the API over HTTPS. */
-  secureCookies: boolean;
+  /** The HTTPS address of a proxy on this computer, or null without one. */
+  publicUrl: URL | null;
   now: () => number;
   logger: FastifyServerOptions['logger'];
   ssh: {
@@ -40,7 +40,10 @@ export interface AppDeps {
 export interface RouteDeps extends AppDeps {
   access: AccessStore;
   audit: AuditStore;
-  /** Makes a change and its audit record in one transaction. */
+  /**
+   * Makes a change and its audit record in one transaction. The rights of the caller are checked
+   * again inside it, because they may have ended while the request was waiting.
+   */
   change<T>(req: FastifyRequest, event: ChangeEvent, work: () => T): T;
 }
 export type ChangeEvent = Pick<NewAuditEvent, 'action' | 'target'> & {
@@ -48,12 +51,25 @@ export type ChangeEvent = Pick<NewAuditEvent, 'action' | 'target'> & {
   actor?: { id?: string; email: string };
 };
 
-function createFastify(logger: FastifyServerOptions['logger']) {
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** Resolves when no route is working any more, also for clients that are gone. */
+    handlersDone(): Promise<unknown>;
+  }
+}
+
+function createFastify({ logger, publicUrl }: AppDeps) {
   return fastify({
     ...(logger !== undefined && { logger }),
     bodyLimit: 64 * 1024,
     exposeHeadRoutes: false,
-    forceCloseConnections: true,
+    forceCloseConnections: 'idle',
+    // The whole request must arrive in this time.
+    requestTimeout: 30_000,
+    // Believe the address that our own proxy reports, and nothing before it.
+    ...(publicUrl && {
+      trustProxy: (address: string, hop: number) => hop === 0 && address === '127.0.0.1',
+    }),
   }).withTypeProvider<ZodTypeProvider>();
 }
 export type App = ReturnType<typeof createFastify>;
@@ -62,17 +78,29 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const { db, now } = deps;
   const access = new AccessStore(db);
   const audit = new AuditStore(db);
-  const app = createFastify(deps.logger);
+  const app = createFastify(deps);
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.removeContentTypeParser('text/plain');
 
+  const running = new Set<Promise<unknown>>();
+  app.decorate('handlersDone', () => Promise.allSettled(running));
   app.addHook('onRoute', (route) => {
     if (route.config?.access === undefined) {
       throw new Error(`Route ${String(route.method)} ${route.url} has no config.access`);
     }
     for (const method of [route.method].flat()) deps.onRoute?.(method, route.url);
+    const { handler } = route;
+    route.handler = async function (req, reply) {
+      const work = Promise.resolve(handler.call(this, req, reply));
+      running.add(work);
+      try {
+        return await work;
+      } finally {
+        running.delete(work);
+      }
+    };
   });
   await app.register(cookie);
   await app.register(swagger, {
@@ -82,9 +110,20 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   app.decorateRequest('actorOrNull', null);
   app.decorateRequest('sessionToken', null);
-  app.addHook('onRequest', accessHook(access, audit, now));
+  const authorize = authorizer(access, audit, now);
+  app.addHook('onRequest', async (req) => {
+    refuseOtherSites(req, deps.publicUrl);
+    authorize(req);
+  });
+  // Again, now that the body has arrived: a client can take its time to send it.
+  app.addHook('preHandler', async (req) => authorize(req));
+  let stopping = false;
+  app.addHook('preClose', async () => {
+    stopping = true;
+  });
   app.addHook('onSend', async (_req, reply) => {
     reply.header('cache-control', 'no-store');
+    if (stopping) reply.header('connection', 'close');
   });
 
   app.setNotFoundHandler((_req, reply) =>
@@ -100,9 +139,15 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     ...deps,
     access,
     audit,
-    change: (req, { action, target, actor }, work) =>
-      db
+    change: (req, { action, target, actor }, work) => {
+      const outcome = db
         .transaction(() => {
+          try {
+            authorize(req);
+          } catch (denied) {
+            // Returned, not thrown, so that the audit record of the refusal is saved.
+            return { denied };
+          }
           const result = work();
           audit.record({
             actor: actor?.email ?? req.actorOrNull?.email ?? 'unknown',
@@ -113,9 +158,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
             target,
             result: 'ok',
           });
-          return result;
+          return { result };
         })
-        .immediate(),
+        .immediate();
+      if ('denied' in outcome) throw outcome.denied;
+      return outcome.result;
+    },
   };
 
   app.get(
@@ -144,7 +192,11 @@ function describeError(error: unknown): { status: number; code: string; message:
   if (hasZodFastifySchemaValidationErrors(error)) {
     // Say which field is wrong, but not what was sent: it may be a password.
     const message = error.validation
-      .map((v) => `${v.instancePath.replace(/^\//, '').replaceAll('/', '.') || 'body'}: ${v.message}`)
+      .map((v) =>
+        // The name of an unknown field is input too.
+        v.keyword === 'unrecognized_keys'
+          ? 'the body has an unknown field'
+          : `${v.instancePath.replace(/^\//, '').replaceAll('/', '.') || 'body'}: ${v.message}`)
       .join('. ');
     return { status: 400, code: 'bad_input', message };
   }

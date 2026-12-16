@@ -11,7 +11,7 @@ test('health needs no sign-in', async () =>
 test('a route without an access rule cannot be added', async () => {
   const { buildApp } = await import('./app.ts');
   const app = buildApp({
-    db: t.db, keys: t.keys, setupCode: null, secureCookies: false, now: Date.now, logger: false,
+    db: t.db, keys: t.keys, setupCode: null, publicUrl: null, now: Date.now, logger: false,
     ssh: { scanHostKey: async () => '', openSsh: async () => { throw new Error(); } },
     extraRoutes: (a) => { a.get('/api/forgotten', async () => 'x'); },
   });

@@ -156,3 +156,13 @@ test('a viewer cannot add a server, and the attempt is recorded', async () => {
   });
   expect(calls).toEqual([]);
 });
+
+test('a missing key file is explained and recorded', async () => {
+  new ServerStore(t.db).add({
+    id: 'x', name: 'db5', host: 'h', port: 22, username: 'u', keyPath: '/nope/key', keySealed: null, hostKey: HOST_KEY,
+  });
+  const response = await check('db5');
+  expect(response.status).toBe(502);
+  expect(response.body.message).toContain('/nope/key');
+  expect(actions()).toEqual(['server.check db5 failed']);
+});

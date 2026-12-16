@@ -131,8 +131,8 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
       const server = servers.getByName(req.params.name);
       const { name, host, port, username, hostKey } = server;
       const event = { action: 'server.check', target: name };
-      const privateKey = readServerKey(server, () => keys);
-      const facts = await connecting(req, { ...event, secrets: [privateKey] }, async () => {
+      const facts = await connecting(req, event, async () => {
+        const privateKey = readServerKey(server, () => keys);
         const session = await ssh.openSsh({ host, port, username, privateKey }, hostKey);
         try {
           return await collectFacts(session);

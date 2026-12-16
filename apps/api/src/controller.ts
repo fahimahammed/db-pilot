@@ -1,15 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { openSsh, scanHostKey } from '@dbpilot/ssh';
 import { AccessStore, KeyRing, openDatabase, type Paths, SqliteOperationStore } from '@dbpilot/store';
 import { type AppDeps, buildApp } from './app.ts';
 
 const LEASE_MS = 30_000;
 const RENEW_MS = 10_000;
+/** Longer than the 15 s that an SSH connection may take. */
+const STOP_MS = 20_000;
 
 export interface ControllerOptions extends Paths {
   port: number;
-  secureCookies: boolean;
+  publicUrl: URL | null;
   logger: AppDeps['logger'];
   print(line: string): void;
   /** Another controller may be running now. Stop at once. */
@@ -21,7 +24,7 @@ export interface Controller {
 }
 
 export async function startController(options: ControllerOptions): Promise<Controller> {
-  const { dataDir, masterKeyFile, port, secureCookies, logger, print, onLeaseLost } = options;
+  const { dataDir, masterKeyFile, port, publicUrl, logger, print, onLeaseLost } = options;
   const db = openDatabase(dataDir);
   const store = new SqliteOperationStore(db);
   // The random part keeps two processes apart, even when they have the same pid in two containers.
@@ -41,7 +44,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       db,
       keys,
       setupCode,
-      secureCookies,
+      publicUrl,
       now: Date.now,
       logger,
       ssh: { scanHostKey, openSsh },
@@ -62,8 +65,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
     let stopping: Promise<void> | undefined;
     const stop = async (): Promise<void> => {
+      // The lease is renewed until the last request is done.
+      const closed = app.close();
+      const giveUp = new AbortController();
+      await Promise.race([
+        Promise.all([closed, app.handlersDone()]),
+        sleep(STOP_MS, undefined, { signal: giveUp.signal }).catch(() => {}),
+      ]);
+      giveUp.abort();
+      app.server.closeAllConnections();
+      await closed;
       clearInterval(timer);
-      await app.close();
       store.releaseLease(owner);
       db.close();
     };
