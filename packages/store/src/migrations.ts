@@ -76,4 +76,41 @@ export const MIGRATIONS: readonly string[] = [
   CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_events
     BEGIN SELECT RAISE(ABORT, 'audit records cannot be deleted'); END;
   `,
+  `
+  -- What the operation was asked to do, and secrets that it needs until it succeeds.
+  ALTER TABLE operations ADD COLUMN params TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE operations ADD COLUMN secret_sealed BLOB;
+
+  CREATE TABLE clusters (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('creating', 'ready', 'deleting', 'deleted')),
+    version TEXT NOT NULL, max_connections INTEGER NOT NULL, zone TEXT,
+    ca_certificate TEXT NOT NULL, ca_key_sealed BLOB NOT NULL, accounts_sealed BLOB NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX one_cluster_name ON clusters (name) WHERE status <> 'deleted';
+  CREATE TABLE nodes (
+    id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL REFERENCES clusters (id),
+    server_id TEXT NOT NULL UNIQUE REFERENCES servers (id),
+    address TEXT NOT NULL, public_address TEXT NOT NULL, hostname TEXT,
+    certificate TEXT NOT NULL, key_sealed BLOB NOT NULL, certificate_expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX nodes_by_cluster ON nodes (cluster_id);
+  CREATE TABLE db_users (
+    cluster_id TEXT NOT NULL REFERENCES clusters (id), username TEXT NOT NULL,
+    database TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('read', 'readWrite')),
+    state TEXT NOT NULL CHECK (state IN ('saving', 'ready', 'deleting')), created_at TEXT NOT NULL,
+    PRIMARY KEY (cluster_id, username)
+  ) STRICT;
+  CREATE TABLE access_rules (
+    id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL REFERENCES clusters (id),
+    purpose TEXT NOT NULL CHECK (purpose IN ('database', 'ssh')),
+    value TEXT NOT NULL, note TEXT NOT NULL, resolved TEXT NOT NULL, resolved_at TEXT,
+    state TEXT NOT NULL CHECK (state IN ('saving', 'ready', 'deleting')), created_at TEXT NOT NULL,
+    UNIQUE (cluster_id, purpose, value)
+  ) STRICT;
+  CREATE TABLE dns_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1), zone TEXT NOT NULL, zone_id TEXT NOT NULL, token_sealed BLOB NOT NULL
+  ) STRICT;
+  `,
 ];

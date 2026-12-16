@@ -45,6 +45,12 @@ export class ServerStore {
     return this.#db.prepare(`${SELECT} ORDER BY name`).all() as ServerRecord[];
   }
 
+  get(id: string): ServerRecord {
+    const row = this.#db.prepare(`${SELECT} WHERE id = ?`).get(id) as ServerRecord | undefined;
+    if (!row) throw new NotFoundError('Server not found');
+    return row;
+  }
+
   getByName(name: string): ServerRecord {
     const row = this.#db.prepare(`${SELECT} WHERE name = ?`).get(name) as ServerRecord | undefined;
     if (!row) throw new NotFoundError(`Server ${name} not found`);

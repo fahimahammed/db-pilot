@@ -1,0 +1,93 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConflictError, NotFoundError } from '@dbpilot/core';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { ClusterStore } from './cluster-store.ts';
+import { type Database, openDatabase } from './database.ts';
+import { SqliteOperationStore } from './operation-store.ts';
+import { ServerStore } from './server-store.ts';
+
+let dir: string;
+let db: Database;
+let store: ClusterStore;
+let operations: SqliteOperationStore;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'dbpilot-clusters-'));
+  db = openDatabase(join(dir, 'state'));
+  store = new ClusterStore(db);
+  operations = new SqliteOperationStore(db);
+  for (const id of ['s1', 's2']) {
+    new ServerStore(db).add({ id, name: id, host: 'h', port: 22, username: 'u', keyPath: '/k', keySealed: null, hostKey: 'x' });
+  }
+});
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true });
+});
+
+const bytes = Buffer.from('sealed');
+const add = (id: string, name: string, serverId: string) =>
+  store.create(
+    { id, name, version: '8', maxConnections: 100, caCertificate: 'ca', caKeySealed: bytes, accountsSealed: bytes },
+    {
+      id: `n-${id}`, clusterId: id, serverId, address: '10.0.0.5', publicAddress: '10.0.0.5', hostname: null,
+      certificate: 'c', keySealed: bytes, certificateExpiresAt: 5,
+    },
+  );
+const operation = (id: string, clusterId = 'c1') => ({ id, clusterId, type: 't', requestedBy: 'x', stepKeys: ['a'] });
+
+test('a name and a server are used once, and nothing is half saved', () => {
+  add('c1', 'shop', 's1');
+  expect(() => add('c2', 'shop', 's2')).toThrow(ConflictError);
+  expect(() => add('c2', 'other', 's1')).toThrow(ConflictError);
+  expect(store.list().map((c) => c.name)).toEqual(['shop']);
+  expect(store.clusterOnServer('s2')).toBeUndefined();
+});
+
+test('a deleted name is free again, but its server is not', () => {
+  add('c1', 'shop', 's1');
+  store.setStatus('c1', 'deleted');
+  expect(() => store.getByName('shop')).toThrow(NotFoundError);
+  expect(() => add('c2', 'shop', 's1')).toThrow(ConflictError);
+  add('c2', 'shop', 's2');
+  expect(store.getByName('shop').id).toBe('c2');
+});
+
+test('access rules become real only after they were applied', () => {
+  add('c1', 'shop', 's1');
+  const rule = { clusterId: 'c1', purpose: 'database' as const, note: '', resolvedAt: null };
+  store.addRule({ ...rule, id: 'r1', value: '10.0.0.1/32', resolved: ['10.0.0.1/32'] });
+  store.addRule({ ...rule, id: 'r2', value: 'app.example.com', resolved: [] });
+  expect(() => store.addRule({ ...rule, id: 'r3', value: '10.0.0.1/32', resolved: [] })).toThrow(ConflictError);
+  store.rulesApplied('c1');
+  store.markRuleDeleting('c1', 'r1');
+  expect(store.rules('c1').map((r) => r.state)).toEqual(['deleting', 'ready']);
+  store.rulesApplied('c1');
+  expect(store.rules('c1').map((r) => r.id)).toEqual(['r2']);
+  expect(() => store.markRuleDeleting('other', 'r2')).toThrow(NotFoundError);
+});
+
+test('an operation keeps its input, and loses its secret when it succeeds', () => {
+  operations.create(operation('o1'), { params: { username: 'app' }, secretSealed: bytes });
+  expect(operations.input('o1')).toEqual({ params: { username: 'app' }, secretSealed: bytes });
+  operations.setStatus('o1', 'running');
+  operations.setStatus('o1', 'failed', 'x');
+  expect(operations.input('o1').secretSealed).toEqual(bytes);
+  operations.setStatus('o1', 'running');
+  operations.setStatus('o1', 'succeeded');
+  expect(operations.input('o1').secretSealed).toBeNull();
+  expect(operations.get('o1')).toMatchObject({ status: 'succeeded', error: null });
+});
+
+test('finds what keeps a cluster busy, and the latest operation', () => {
+  operations.create(operation('o1'));
+  operations.create(operation('o2', 'c2'));
+  expect(operations.unfinished('c1')?.id).toBe('o1');
+  operations.setStatus('o1', 'running');
+  operations.setStatus('o1', 'failed', 'x');
+  expect(operations.unfinished('c1')).toBeUndefined();
+  operations.create(operation('o3'));
+  expect(operations.latest('c1')?.id).toBe('o3');
+  expect(operations.withStatus('planned')).toEqual(['o2', 'o3']);
+});

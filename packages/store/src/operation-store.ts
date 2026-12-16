@@ -27,6 +27,12 @@ export interface OperationView extends OperationRecord {
   updatedAt: string;
 }
 
+/** What an operation was asked to do. `secretSealed` is removed when it succeeds. */
+export interface OperationInput {
+  params: Record<string, unknown>;
+  secretSealed: Buffer | null;
+}
+
 export class SqliteOperationStore implements OperationStore {
   readonly #db: Database;
 
@@ -34,15 +40,15 @@ export class SqliteOperationStore implements OperationStore {
     this.#db = db;
   }
 
-  create(op: NewOperation): void {
+  create(op: NewOperation, { params, secretSealed }: OperationInput = { params: {}, secretSealed: null }): void {
     this.#write(() => {
       const now = new Date().toISOString();
       this.#db
         .prepare(
-          `INSERT INTO operations (id, cluster_id, type, status, requested_by, created_at, updated_at)
-           VALUES (?, ?, ?, 'planned', ?, ?, ?)`,
+          `INSERT INTO operations (id, cluster_id, type, status, requested_by, created_at, updated_at, params, secret_sealed)
+           VALUES (?, ?, ?, 'planned', ?, ?, ?, ?, ?)`,
         )
-        .run(op.id, op.clusterId, op.type, op.requestedBy, now, now);
+        .run(op.id, op.clusterId, op.type, op.requestedBy, now, now, JSON.stringify(params), secretSealed);
       const addStep = this.#db.prepare(
         "INSERT INTO operation_steps (operation_id, position, key, status) VALUES (?, ?, ?, 'pending')",
       );
@@ -57,6 +63,37 @@ export class SqliteOperationStore implements OperationStore {
   /** For people: the operation with its times. */
   view(id: string): OperationView {
     return this.#db.transaction(() => this.#view(this.#row(id)))();
+  }
+
+  input(id: string): OperationInput {
+    const row = this.#db
+      .prepare('SELECT params, secret_sealed AS secretSealed FROM operations WHERE id = ?')
+      .get(id) as { params: string; secretSealed: Buffer | null } | undefined;
+    if (!row) throw new NotFoundError(`Operation ${id} not found`);
+    return { params: JSON.parse(row.params) as Record<string, unknown>, secretSealed: row.secretSealed };
+  }
+
+  /** The operation that keeps a cluster busy: one that waits to start, works, or needs a decision. */
+  unfinished(clusterId: string): OperationView | undefined {
+    const row = this.#db
+      .prepare(
+        `SELECT * FROM operations WHERE cluster_id = ?
+         AND status IN ('planned', 'running', 'unknown', 'needs_operator') ORDER BY rowid LIMIT 1`,
+      )
+      .get(clusterId) as OperationRow | undefined;
+    return row && this.#view(row);
+  }
+
+  latest(clusterId: string): OperationView | undefined {
+    const row = this.#db
+      .prepare('SELECT * FROM operations WHERE cluster_id = ? ORDER BY rowid DESC LIMIT 1')
+      .get(clusterId) as OperationRow | undefined;
+    return row && this.#view(row);
+  }
+
+  /** Operations with this status, oldest first. */
+  withStatus(status: OperationStatus): string[] {
+    return this.#db.prepare('SELECT id FROM operations WHERE status = ? ORDER BY rowid').pluck().all(status) as string[];
   }
 
   /** The newest operations first. */
@@ -80,8 +117,11 @@ export class SqliteOperationStore implements OperationStore {
       }
       try {
         this.#db
-          .prepare('UPDATE operations SET status = ?, error = ?, updated_at = ? WHERE id = ?')
-          .run(to, to === 'running' ? null : (error ?? row.error), new Date().toISOString(), id);
+          .prepare(
+            `UPDATE operations SET status = @to, error = @error, updated_at = @now,
+             secret_sealed = CASE WHEN @to IN ('succeeded', 'cancelled') THEN NULL ELSE secret_sealed END WHERE id = @id`,
+          )
+          .run({ to, error: to === 'running' ? null : (error ?? row.error), now: new Date().toISOString(), id });
       } catch (cause) {
         // The index one_active_operation is the cluster lock.
         if (cause instanceof BetterSqlite3.SqliteError && cause.code === 'SQLITE_CONSTRAINT_UNIQUE') {
