@@ -10,3 +10,5 @@ dist/
 node_modules/
 command.sh
 implementation-plan/
+# Idea MVP experiments
+idea-mvp/

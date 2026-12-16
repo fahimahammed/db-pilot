@@ -1,9 +1,0 @@
-flowchart TD
-    Add[Parse alias and endpoint] --> Validate{Unique and valid?}
-    Validate -->|No| Refuse[Report error without inventory write]
-    Validate -->|Yes| Verify[Verify independent host fingerprint]
-    Verify --> Auth{SSH auth and fixed probe succeeded?}
-    Auth -->|No| Refuse
-    Auth -->|Yes| Facts[Normalize OS arch and capabilities]
-    Facts --> Save[Atomically write inventory]
-    Save --> Show[Show observed facts and warnings]

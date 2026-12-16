@@ -1,7 +1,0 @@
-flowchart TD
-    Root[Bootstrap and dependency wiring] --> CLI[CLI commands and formatters]
-    Root --> Adapter[Infrastructure adapters]
-    CLI --> Core[Core domain services]
-    Core --> Contracts[Core ports schemas and errors]
-    Adapter --> Contracts
-    Adapter --> IO[SSH MongoDB SQLite filesystem and credentials]
