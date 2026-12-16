@@ -185,6 +185,7 @@ class SshSession implements RemoteSession {
       }
     });
     const close = (): void => {
+      this.#client.off('close', close);
       server.close();
       for (const socket of sockets) socket.destroy();
     };
@@ -193,7 +194,7 @@ class SshSession implements RemoteSession {
       // Only programs on this computer can connect, and MongoDB still asks them to log in.
       server.listen(0, '127.0.0.1', resolve);
     });
-    this.#client.once('close', close);
+    this.#client.on('close', close);
     return { port: (server.address() as AddressInfo).port, close };
   }
 

@@ -12,14 +12,82 @@ export interface Server {
   port: number;
   username: string;
   hostKey: string;
+  /** The database whose data is on this server. */
+  usedBy: string | null;
 }
 export interface CheckResult {
   ready: boolean;
   findings: { code: string; level: 'block' | 'warn'; message: string }[];
 }
+export interface Started {
+  operationId: string;
+}
+export interface StartedWithPassword extends Started {
+  password: string;
+  connectionString: string;
+}
+export interface DatabaseSummary {
+  id: string;
+  name: string;
+  status: 'creating' | 'ready' | 'deleting' | 'deleted';
+  version: string;
+  server: string;
+  problem: string | null;
+  /** The operation that is not finished yet. */
+  operationId: string | null;
+}
+type ItemState = 'saving' | 'ready' | 'deleting';
+export interface DatabaseUser {
+  username: string;
+  database: string;
+  role: 'read' | 'readWrite';
+  state: ItemState;
+}
+export interface AccessRule {
+  id: string;
+  purpose: 'database' | 'ssh';
+  value: string;
+  note: string;
+  resolved: string[];
+  state: ItemState;
+}
+/** `null` means unknown, never zero. */
+export interface Metrics {
+  at: number;
+  role: 'primary' | 'secondary' | 'other' | null;
+  uptimeSeconds: number | null;
+  cpuPercent: number | null;
+  memoryUsedPercent: number | null;
+  diskUsedPercent: number | null;
+  diskFreeBytes: number | null;
+  diskReadBytesPerSecond: number | null;
+  diskWriteBytesPerSecond: number | null;
+  networkInBytesPerSecond: number | null;
+  networkOutBytesPerSecond: number | null;
+  connections: number | null;
+  connectionLimit: number | null;
+  operationsPerSecond: number | null;
+  cacheUsedPercent: number | null;
+  replicationLagSeconds: number | null;
+  oplogWindowSeconds: number | null;
+}
+export interface Database extends DatabaseSummary {
+  maxConnections: number;
+  address: string;
+  publicAddress: string;
+  zone: string | null;
+  certificateExpiresAt: string;
+  connectionString: string;
+  latestOperation: { id: string; type: string; status: OperationStatus } | null;
+  users: DatabaseUser[];
+  rules: AccessRule[];
+  metrics: Metrics | null;
+}
 export interface Operation {
   id: string;
   clusterId: string;
+  /** Null when the database was not created by this version. */
+  clusterName: string | null;
   type: string;
   status: OperationStatus;
   requestedBy: string;

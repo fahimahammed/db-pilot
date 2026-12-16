@@ -128,6 +128,12 @@ export class ClusterStore {
   }
 
   /** The name of the cluster that uses, or used, this server. */
+  /** Also the name of a deleted cluster. */
+  nameOf(id: string): string | null {
+    const name = this.#db.prepare('SELECT name FROM clusters WHERE id = ?').pluck().get(id);
+    return (name as string | undefined) ?? null;
+  }
+
   clusterOnServer(serverId: string): { name: string; status: ClusterStatus } | undefined {
     return this.#db
       .prepare('SELECT c.name, c.status FROM nodes n JOIN clusters c ON c.id = n.cluster_id WHERE n.server_id = ?')

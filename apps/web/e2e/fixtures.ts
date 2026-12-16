@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
+import { FakeServer } from '@dbpilot/cluster/testing';
 import type { Role } from '@dbpilot/core';
 import { AccessStore, AuditStore, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { test as base, expect, type Page } from '@playwright/test';
@@ -14,13 +15,18 @@ export { expect };
 const HOUR = 3_600_000;
 
 /** A real controller on its own database, and direct access to that database. */
-async function startControl(dir: string) {
+async function startControl(dir: string, database: FakeServer) {
   const dataDir = join(dir, 'state');
   const printed: string[] = [];
   const start = (port: number): Promise<Controller> =>
     startController({
       dataDir, masterKeyFile: join(dir, 'master.key'), port, publicUrl: null, logger: false,
       webDir: fileURLToPath(new URL('../dist', import.meta.url)),
+      helperDir: '',
+      cluster: {
+        connectMongo: database.connectMongo, helperFile: () => FakeServer.HELPER, wait: database.wait,
+        fetch: async () => Response.json({ success: true, result: [{ id: 'f'.repeat(32), name: 'example.com' }] }),
+      },
       print: (line) => printed.push(line), onLeaseLost: () => {},
     });
   let controller = await start(0);
@@ -29,6 +35,7 @@ async function startControl(dir: string) {
   const access = new AccessStore(db);
   return {
     url,
+    dataDir,
     access,
     audit: new AuditStore(db),
     servers: new ServerStore(db),
@@ -63,27 +70,16 @@ function newKey() {
   }
 }
 
-const READY: Record<string, string> = {
-  'cat /etc/os-release': 'ID=ubuntu\nVERSION_ID="24.04"\n',
-  'uname -m': 'x86_64\n',
-  'uname -r': '6.8.0-50-generic\n',
-  'ls -1 /boot': 'vmlinuz-6.8.0-50-generic\n',
-  'grep -c -w avx /proc/cpuinfo': '2\n',
-  'cat /proc/meminfo': 'MemTotal: 4194304 kB\n',
-  'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib':
-    'h\n/dev/vdb1 xfs 51200M 10240M 40960M 20% /var/lib\n',
-  'timedatectl show -p NTPSynchronized --value': 'yes\n',
-};
-
-/** A real SSH server that answers the preflight questions of a suitable Ubuntu server. */
-async function startSsh() {
+/** A real SSH server in front of a simulated database server. */
+async function startSsh(database: FakeServer) {
   const user = newKey();
-  const answers = { ...READY };
+  const answers = database.facts;
   let logins = 0;
   let server: InstanceType<typeof ssh2.Server>;
   const listen = async (port: number) => {
     server = new ssh2.Server({ hostKeys: [newKey().private] }, (client) => {
       client.on('error', () => {});
+      if (database.locksOut) return void client.end();
       client.on('authentication', (ctx) => {
         const key = Buffer.from(user.public.split(' ')[1] ?? '', 'base64');
         if (ctx.method === 'publickey' && ctx.key.data.equals(key)) {
@@ -94,9 +90,17 @@ async function startSsh() {
       client.on('session', (accept) =>
         accept().on('exec', (ok, _no, info) => {
           const channel = ok();
-          channel.write(answers[info.command] ?? '');
-          channel.exit(info.command === 'command -v mongod' ? 1 : 0);
-          channel.end();
+          const input: Buffer[] = [];
+          channel.on('data', (part: Buffer) => input.push(part));
+          channel.on('end', () => {
+            void database.openSsh({} as never, '').then((session) =>
+              session.exec(info.command, { timeoutMs: 1000, stdin: Buffer.concat(input) })).then(({ code, stdout, stderr }) => {
+                channel.write(stdout);
+                channel.stderr.write(stderr);
+                channel.exit(code);
+                channel.end();
+              }, () => client.end());
+          });
         }));
     });
     await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
@@ -119,16 +123,17 @@ async function startSsh() {
 }
 export type Ssh = Awaited<ReturnType<typeof startSsh>>;
 
-export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: void; expectedErrors: RegExp[] }>({
-  control: async ({}, use) => {
+export const test = base.extend<{ database: FakeServer; control: Control; ssh: Ssh; noBrowserErrors: void; expectedErrors: RegExp[] }>({
+  database: async ({}, use) => use(new FakeServer()),
+  control: async ({ database }, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'dbpilot-e2e-'));
-    const control = await startControl(dir);
+    const control = await startControl(dir, database);
     await use(control);
     await control.close();
     rmSync(dir, { recursive: true, force: true });
   },
-  ssh: async ({}, use) => {
-    const ssh = await startSsh();
+  ssh: async ({ database }, use) => {
+    const ssh = await startSsh(database);
     await use(ssh);
     await ssh.close();
   },

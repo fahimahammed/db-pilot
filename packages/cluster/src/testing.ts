@@ -51,9 +51,14 @@ export class FakeServer {
   trouble: ((command: string, index: number) => (() => void) | undefined) | undefined;
   #count = 0;
 
+  /** The firewall refuses new SSH connections of the controller. */
+  get locksOut(): boolean {
+    return this.rules !== null && !this.rules.ssh.from.includes('10.0.0.1/32');
+  }
+
   openSsh: OpenSsh = async (): Promise<RemoteSession> => {
     if (this.down) throw new Error('Cannot connect: timed out');
-    if (this.rules && !this.rules.ssh.from.includes('10.0.0.1/32')) throw new Error('Cannot connect: timed out');
+    if (this.locksOut) throw new Error('Cannot connect: timed out');
     let open = true;
     return {
       exec: async (command, { stdin }) => {

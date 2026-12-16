@@ -94,9 +94,11 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     req: FastifyRequest, reply: FastifyReply, cluster: ClusterRecord, type: OperationType, target: string,
     save: () => StartInput | undefined,
   ): string => {
-    const operationId = change(req, { action: `cluster.${type}`, target }, () =>
-      // First the check that nothing else is running: it must see the state before this change.
-      planOperation(clusterDeps, cluster.id, type, actorOf(req).email, save));
+    const operationId = change(req, { action: `cluster.${type}`, target }, () => {
+      if (type === 'forget') worker.abandon(cluster.id);
+      // `save` runs only when nothing else is unfinished.
+      return planOperation(clusterDeps, cluster.id, type, actorOf(req).email, save);
+    });
     worker.wake();
     reply.code(202).header('location', `/api/operations/${operationId}`);
     return operationId;

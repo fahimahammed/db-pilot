@@ -209,3 +209,14 @@ test('closing the session closes its tunnels', async () => {
   session.close();
   await expect.poll(() => talk(tunnel.port)).toBe('refused');
 });
+
+test('closed tunnels leave nothing behind', async () => {
+  const warnings: string[] = [];
+  const note = (warning: Error) => warnings.push(warning.name);
+  process.on('warning', note);
+  const session = await open();
+  for (let i = 0; i < 15; i++) (await session.forward(27017)).close();
+  await new Promise((done) => setImmediate(done));
+  process.off('warning', note);
+  expect(warnings).toEqual([]);
+});

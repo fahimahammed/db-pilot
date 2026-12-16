@@ -26,7 +26,7 @@ export function Servers() {
 }
 
 function ServerCard({ server, canCheck }: { server: Server; canCheck: boolean }) {
-  const { name, host, port, username, hostKey } = server;
+  const { name, host, port, username, hostKey, usedBy } = server;
   const [result, setResult] = useState<CheckResult | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     setResult(null);
@@ -43,6 +43,8 @@ function ServerCard({ server, canCheck }: { server: Server; canCheck: boolean })
         <dd className="break-all">{host}</dd>
         <dt className="font-medium">SSH</dt>
         <dd className="break-all">{`${username}, port ${port}`}</dd>
+        <dt className="font-medium">Database</dt>
+        <dd className="break-all">{usedBy ?? 'None, free to use'}</dd>
         <dt className="font-medium">Fingerprint</dt>
         <dd className="font-mono break-all">{hostKey}</dd>
       </dl>

@@ -1,8 +1,9 @@
 import type { OperationStatus, StepStatus } from '@dbpilot/core';
-import type { Operation } from '../api.ts';
-import { useRead } from '../data.tsx';
+import { type Operation, request } from '../api.ts';
+import { refreshReads, useRead, useSubmit, useUser } from '../data.tsx';
 import { Link } from '../router.tsx';
-import { Badge, Card, ErrorNote, Loading, Note, Page, time, type Tone } from '../ui.tsx';
+import { databasePath } from './Databases.tsx';
+import { Badge, Button, Card, ErrorNote, Loading, Note, Page, time, type Tone } from '../ui.tsx';
 
 const STATUS: Record<OperationStatus, { label: string; tone: Tone; meaning: string }> = {
   planned: { label: 'Planned', tone: 'plain', meaning: 'It has not started yet.' },
@@ -47,7 +48,7 @@ export function Operations() {
           <p>Every change that dbpilot makes on a server is listed here, step by step. Checking a server changes nothing, so it is not listed.</p>
         </Card>
       )}
-      {data?.operations.map(({ id, type, status, clusterId, createdAt }) => (
+      {data?.operations.map(({ id, type, status, clusterId, clusterName, createdAt }) => (
         <Card key={id}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold break-all">
@@ -55,7 +56,7 @@ export function Operations() {
             </h2>
             <Badge tone={STATUS[status].tone}>{STATUS[status].label}</Badge>
           </div>
-          <p className="text-sm break-words">{`${clusterId}, ${time(createdAt)}`}</p>
+          <p className="text-sm break-words">{`${clusterName ?? clusterId}, ${time(createdAt)}`}</p>
         </Card>
       ))}
     </Page>
@@ -74,8 +75,31 @@ export function OperationPage({ id }: { id: string }) {
   );
 }
 
+const RESUME: Partial<Record<OperationStatus, string>> = {
+  failed: 'Solve the problem first. dbpilot then checks every step again and repeats only what is missing.',
+  unknown: 'dbpilot tries again every minute. You can also ask for it now.',
+  needs_operator: 'Look at the server first. dbpilot then checks every step again and repeats only what is missing.',
+};
+
+function Resume({ operation: { id, status } }: { operation: Operation }) {
+  const { role } = useUser();
+  const { busy, error, submit } = useSubmit(async () => {
+    await request('POST', `/api/operations/${encodeURIComponent(id)}/resume`);
+    await refreshReads();
+  });
+  if (role === 'viewer') return null;
+  return (
+    <Card>
+      <p>{RESUME[status]}</p>
+      <ErrorNote>{error}</ErrorNote>
+      <Button busy={busy} onClick={() => void submit()}>Continue</Button>
+    </Card>
+  );
+}
+
 function Details({ operation }: { operation: Operation }) {
-  const { status, steps, error } = operation;
+  const { status, steps, error, type } = operation;
+  const isDeleted = status === 'succeeded' && (type === 'delete' || type === 'forget');
   const { label, tone, meaning } = STATUS[status];
   const current = steps.findIndex((step) => step.status !== 'done');
   const progress = current === -1 ? 'Finishing' : `Step ${current + 1} of ${steps.length}: ${steps[current]?.key}`;
@@ -84,6 +108,7 @@ function Details({ operation }: { operation: Operation }) {
       <div role="status">
         <Note tone={tone}><strong>{label}.</strong> {status === 'running' ? progress : meaning}</Note>
       </div>
+      {status in RESUME && <Resume operation={operation} />}
       {error !== null && (
         <Card>
           <h2 className="font-semibold">What happened</h2>
@@ -102,8 +127,12 @@ function Details({ operation }: { operation: Operation }) {
         </ol>
       </Card>
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="font-medium">Cluster</dt>
-        <dd className="break-all">{operation.clusterId}</dd>
+        <dt className="font-medium">Database</dt>
+        <dd className="break-all">
+          {operation.clusterName && !isDeleted
+            ? <Link to={databasePath(operation.clusterName)} className="text-teal-800 underline dark:text-teal-300">{operation.clusterName}</Link>
+            : (operation.clusterName ?? operation.clusterId)}
+        </dd>
         <dt className="font-medium">Asked for by</dt>
         <dd className="break-all">{operation.requestedBy}</dd>
         <dt className="font-medium">Created</dt>

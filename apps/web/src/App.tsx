@@ -1,9 +1,12 @@
 import { Component, type ReactNode, useState } from 'react';
 import { request, type State } from './api.ts';
-import { forgetUser, refreshState, useAppState, UserContext, useSubmit } from './data.tsx';
+import { forgetUser, refreshState, useAppState, UserContext, useSubmit, useUser } from './data.tsx';
 import { type OneTime, OneTimeContext, OneTimePage } from './one-time.tsx';
 import { Access } from './pages/Access.tsx';
 import { AddServer } from './pages/AddServer.tsx';
+import { DatabasePage } from './pages/Database.tsx';
+import { CreateDatabase, Databases } from './pages/Databases.tsx';
+import { Dns } from './pages/Dns.tsx';
 import { OperationPage, Operations } from './pages/Operations.tsx';
 import { Servers } from './pages/Servers.tsx';
 import { Setup, SignIn } from './pages/SignIn.tsx';
@@ -86,7 +89,7 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
     await onSignOut();
     void refreshState();
   });
-  const tabs = [['/servers', 'Servers'], ['/operations', 'Operations'], ...(isOwner ? [['/users', 'Users']] : [])] as const;
+  const tabs = [['/servers', 'Servers'], ['/databases', 'Databases'], ['/operations', 'Operations'], ...(isOwner ? [['/dns', 'DNS'], ['/users', 'Users']] : [])] as const;
   const section = path === '/' ? '/servers' : path;
   return (
     <UserContext value={user}>
@@ -124,10 +127,16 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
 }
 
 function Route({ path, isOwner, hasRecoveryKey }: { path: string; isOwner: boolean; hasRecoveryKey: boolean }) {
+  const { role } = useUser();
   if (path === '/' || path === '/servers') return <Servers />;
   if (path === '/operations') return <Operations />;
   const id = /^\/operations\/([^/]+)$/.exec(path)?.[1];
   if (id) return <OperationPage id={id} />;
+  if (path === '/databases') return <Databases />;
+  if (role !== 'viewer' && path === '/create-database') return <CreateDatabase />;
+  const database = /^\/databases\/([a-z][a-z0-9-]*)$/.exec(path)?.[1];
+  if (database) return <DatabasePage name={database} />;
+  if (isOwner && path === '/dns') return <Dns />;
   if (isOwner && path === '/servers/add') return <AddServer />;
   if (isOwner && path === '/users') return <Access hasRecoveryKey={hasRecoveryKey} />;
   return <Page title="Page not found"><p><Link to="/servers" className="underline">Go to servers</Link></p></Page>;

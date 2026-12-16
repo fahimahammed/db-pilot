@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ConnectionLostError } from '@dbpilot/core';
 import { FakeServer } from '@dbpilot/cluster/testing';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -106,6 +107,22 @@ describe('databases', () => {
     const result = await finished(await call('DELETE', '/api/clusters/shop', { confirm: 'shop', serverIsGone: true }));
     expect(result.type).toBe('forget');
   });
+});
+
+test('a server that died during an operation can be forgotten', async () => {
+  server.trouble = (command) => {
+    if (command === 'helper mongodb.install') server.down = true;
+    if (server.down) throw new ConnectionLostError('cable');
+    return undefined;
+  };
+  const first = await call('POST', '/api/clusters', CREATE);
+  await finished(first, 'unknown');
+  expect((await call('DELETE', '/api/clusters/shop', { confirm: 'shop' })).status).toBe(409);
+  await finished(await call('DELETE', '/api/clusters/shop', { confirm: 'shop', serverIsGone: true }));
+  expect((await call('GET', `/api/operations/${first.body.operationId}`)).body).toMatchObject({
+    status: 'failed', error: expect.stringContaining('server is gone'),
+  });
+  expect((await call('GET', '/api/clusters')).body.clusters).toEqual([]);
 });
 
 describe('users', () => {

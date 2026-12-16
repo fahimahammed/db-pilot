@@ -98,6 +98,21 @@ export class Worker {
     this.#asked.add(id);
   }
 
+  /**
+   * Ends an unfinished operation whose server will never answer again. Only for the case that a
+   * person says so: with a server that still exists, this would leave work half done.
+   */
+  abandon(clusterId: string): void {
+    const operation = this.unfinished(clusterId);
+    if (!operation) return;
+    if (this.#running.has(clusterId) || operation.status === 'running') {
+      throw new ConflictError('An operation is trying to reach the server at this moment. Try again in a minute');
+    }
+    if (operation.status === 'planned') return this.#store.setStatus(operation.id, 'cancelled');
+    this.#store.setStatus(operation.id, 'running');
+    this.#store.setStatus(operation.id, 'failed', 'Stopped, because the server is gone');
+  }
+
   /** Waits to start, runs, or needs a decision. */
   unfinished(clusterId: string) {
     return this.#store.unfinished(clusterId);
