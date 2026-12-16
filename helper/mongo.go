@@ -307,6 +307,9 @@ func retireMongo(s *System, c *call) (any, error) {
 			return nil, err
 		}
 	}
+	if err := s.stopBackups(); err != nil {
+		return nil, err
+	}
 	if err := s.setHostsEntry("", ""); err != nil {
 		return nil, err
 	}

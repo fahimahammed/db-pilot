@@ -31,7 +31,13 @@ type server struct {
 	active  map[string]string
 	install map[string]string
 	fail    string
+	// What each pbm command prints, and what else it does.
+	pbm     map[string]string
+	onPbm   func(line string)
+	restart map[string]string
 }
+
+func noSleep(time.Duration) {}
 
 func newServer(t *testing.T) *server {
 	s := &server{t: t, kernel: "6.8.0-50-generic", active: map[string]string{}, install: map[string]string{}}
@@ -46,7 +52,7 @@ func newServer(t *testing.T) *server {
 			}
 			return errors.New("refused")
 		},
-		Sleep: func(time.Duration) {}, Now: time.Now, Arch: "amd64",
+		Sleep: noSleep, Now: time.Now, Arch: "amd64",
 	}
 	return s
 }
@@ -67,6 +73,20 @@ func (s *server) run(c Cmd) (string, error) {
 	switch {
 	case c.Name == "uname":
 		return s.kernel + "\n", nil
+	case c.Name == "pbm":
+		if s.onPbm != nil {
+			s.onPbm(line)
+		}
+		out := s.pbm[c.Args[0]]
+		if out == "" && c.Args[0] != "config" {
+			return out, errPbm
+		}
+		return out + "\n", nil
+	case strings.HasPrefix(line, "systemctl show"):
+		if state, ok := s.restart[last]; ok {
+			return state + "\n", nil
+		}
+		return "on-failure\n", nil
 	case c.Name == "dpkg-query":
 		if state, ok := s.install[last]; ok {
 			return state, nil
@@ -90,8 +110,8 @@ func (s *server) run(c Cmd) (string, error) {
 			s.t.Error("services could start during the installation")
 		}
 		for _, a := range c.Args {
-			if name, version, ok := strings.Cut(a, "=8"); ok && strings.HasPrefix(name, "percona") {
-				s.install[name] = "installed 8" + version
+			if name, version, ok := strings.Cut(a, "="); ok && strings.HasPrefix(name, "percona") {
+				s.install[name] = "installed " + version
 			}
 		}
 	}
@@ -169,11 +189,12 @@ func TestRequestsThatAreRefused(t *testing.T) {
 func FuzzRequest(f *testing.F) {
 	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"firewall.apply","args":{"ssh":{"port":22,"from":["10.0.0.1/32"]},"clients":[]}}`))
 	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"mongodb.configure","args":{"address":"10.0.0.5","replicaSet":"a"}}`))
+	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"backup.restore","args":{"from":"a","to":"b","time":"2026-12-16T08:00:00","backup":""}}`))
 	f.Fuzz(func(t *testing.T, input []byte) {
 		s := newServer(t)
 		s.send(input)
 		allowed := map[string]bool{"uname": true, "dpkg-query": true, "dpkg": true, "apt-get": true, "apt-mark": true,
-			"systemctl": true, "nft": true, "systemd-run": true, "sysctl": true, "mongorestore": true}
+			"systemctl": true, "nft": true, "systemd-run": true, "sysctl": true, "mongorestore": true, "pbm": true}
 		for _, line := range s.ran {
 			if name, _, _ := strings.Cut(line, " "); !allowed[name] {
 				t.Errorf("ran %q", line)

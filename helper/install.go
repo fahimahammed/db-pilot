@@ -129,15 +129,7 @@ func installMongo(s *System, c *call) (any, error) {
 		}
 	}
 
-	if _, err := s.writeFile(keyringPath, perconaKeyring, 0o644, 0, 0); err != nil {
-		return nil, err
-	}
-	var sources strings.Builder
-	sources.WriteString("# Written by dbpilot\n")
-	for _, repository := range []string{"psmdb-80", "telemetry"} {
-		fmt.Fprintf(&sources, "deb [arch=%s signed-by=%s] https://repo.percona.com/%s/apt noble main\n", s.Arch, keyringPath, repository)
-	}
-	if _, err := s.writeFile("/etc/apt/sources.list.d/dbpilot-percona.list", []byte(sources.String()), 0o644, 0, 0); err != nil {
+	if err := s.addRepositories("dbpilot-percona", "psmdb-80", "telemetry"); err != nil {
 		return nil, err
 	}
 	// MongoDB needs this package, but it must not report to anyone. Its installer starts it
@@ -146,17 +138,38 @@ func installMongo(s *System, c *call) (any, error) {
 		return nil, err
 	}
 
+	if err := s.installPackages(packages); err != nil {
+		return nil, err
+	}
+	return nil, s.finish(c)
+}
+
+func (s *System) addRepositories(file string, repositories ...string) error {
+	if _, err := s.writeFile(keyringPath, perconaKeyring, 0o644, 0, 0); err != nil {
+		return err
+	}
+	var sources strings.Builder
+	sources.WriteString("# Written by dbpilot\n")
+	for _, repository := range repositories {
+		fmt.Fprintf(&sources, "deb [arch=%s signed-by=%s] https://repo.percona.com/%s/apt noble main\n", s.Arch, keyringPath, repository)
+	}
+	_, err := s.writeFile("/etc/apt/sources.list.d/"+file+".list", []byte(sources.String()), 0o644, 0, 0)
+	return err
+}
+
+// installPackages installs exactly these versions, starts no service, and stops later updates.
+func (s *System) installPackages(packages []pkg) error {
 	// Finish what an interrupted installation left behind.
 	if _, err := s.Run(Cmd{Name: "dpkg", Args: []string{"--configure", "-a", "--force-confold"},
 		Env: []string{"DEBIAN_FRONTEND=noninteractive", "PERCONA_TELEMETRY_DISABLE=1"}, Timeout: aptTimeout}); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.apt("update"); err != nil {
-		return nil, err
+		return err
 	}
 	allowServices, err := s.blockServiceStarts()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	install := []string{"install", "-y", "--no-install-recommends"}
 	hold := []string{"hold"}
@@ -169,12 +182,10 @@ func installMongo(s *System, c *call) (any, error) {
 		err = allowErr
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := s.run(quick, "apt-mark", hold...); err != nil {
-		return nil, err
-	}
-	return nil, s.finish(c)
+	_, err = s.run(quick, "apt-mark", hold...)
+	return err
 }
 
 // blockServiceStarts keeps mongod off until its login and firewall are ready.

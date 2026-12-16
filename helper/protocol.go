@@ -48,6 +48,10 @@ var operations = map[string]func(*System, *call) (any, error){
 	"mongodb.import":    importArchive,
 	"firewall.apply":    applyFirewall,
 	"firewall.confirm":  confirmFirewall,
+	"backup.install":    installBackup,
+	"backup.connect":    connectBackup,
+	"backup.run":        runBackup,
+	"backup.restore":    restoreBackup,
 }
 
 var operationID = regexp.MustCompile(`^[0-9a-zA-Z-]{1,64}$`)

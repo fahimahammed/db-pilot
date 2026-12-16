@@ -14,6 +14,7 @@ type status struct {
 	Kernel   string              `json:"kernel"`
 	Packages map[string]string   `json:"packages"`
 	Mongod   unitState           `json:"mongod"`
+	Backup   unitState           `json:"backup"`
 	Firewall firewallState       `json:"firewall"`
 	Receipts map[string]*receipt `json:"receipts"`
 }
@@ -46,6 +47,8 @@ func readStatus(s *System) (any, error) {
 	for _, p := range mongoPackages {
 		result.Packages[p.name] = s.packageState(p.name)
 	}
+	result.Packages[backupPackage] = s.packageState(backupPackage)
+	result.Backup = unitState{Active: s.unit("is-active", agentUnit), Enabled: s.unit("is-enabled", agentUnit)}
 	result.Mongod = unitState{Active: s.unit("is-active", "mongod.service"), Enabled: s.unit("is-enabled", "mongod.service")}
 	_, err = s.run(quick, "nft", "list", "table", "inet", "dbpilot")
 	result.Firewall.Loaded = err == nil

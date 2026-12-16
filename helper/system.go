@@ -212,6 +212,8 @@ type receipt struct {
 	OperationID string    `json:"operationId"`
 	ArgsSHA256  string    `json:"argsSha256"`
 	At          time.Time `json:"at"`
+	// The name that PBM gave to a backup or a restore.
+	Result string `json:"result,omitempty"`
 }
 
 func receiptPath(op string) string { return stateDir + "/receipts/" + op + ".json" }
@@ -240,8 +242,10 @@ func (s *System) saveReceipt(op string, r receipt) error {
 	return err
 }
 
-func (s *System) finish(c *call) error {
-	return s.saveReceipt(c.op, receipt{OperationID: c.operationID, ArgsSHA256: c.argsHash(), At: s.Now().UTC()})
+func (s *System) finish(c *call) error { return s.finishWith(c, "") }
+
+func (s *System) finishWith(c *call, result string) error {
+	return s.saveReceipt(c.op, receipt{OperationID: c.operationID, ArgsSHA256: c.argsHash(), At: s.Now().UTC(), Result: result})
 }
 
 func (s *System) refuseChangedRepeat(c *call) error {
