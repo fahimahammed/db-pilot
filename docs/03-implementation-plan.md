@@ -74,6 +74,8 @@ Detailed plan: [Phase 1 build plan](./plans/2026-12-16-phase-1-single-node.md). 
 | **2A** | R2 and S3 storage, schedules, manual backup, oplog archiving, gap detection, delete protection | FR-30, FR-31, FR-32, FR-35, SEC-7 | The console shows a correct restorable window |
 | **2B** | Restore to a new cluster, manual drill, controller backup and recovery | FR-05, FR-33, FR-34 (manual) | Restore works with the original servers and controller gone |
 
+Detailed plan: [Phase 2 build plan](./plans/2026-12-16-phase-2-backup-and-recovery.md). Problems are shown in the console. Email alerts come with Phase 4.
+
 **Gate:** the marker test passes. Data written before the chosen second is present, and data written after it is absent.
 
 ## Phase 3: High availability · needs 3 VPS, 4 for restore tests

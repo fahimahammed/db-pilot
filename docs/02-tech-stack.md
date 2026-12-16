@@ -55,6 +55,7 @@ MongoDB never runs in Docker. It always runs as a normal Ubuntu service on the d
 | A wrong SSH host key is refused before any login attempt | Works |
 | Percona packages for Ubuntu 24.04 | Found for `amd64` and `arm64` |
 | Percona packages for Ubuntu 26.04 | Not found |
+| The commands, files and answers of PBM 2.17.1 that dbpilot relies on | Read in its source code, not run |
 | Backup to R2 and a restore to a chosen second | **Not tested yet.** This is Part A of the [testing guide](./05-human-testing-guide.md) |
 
 ## Rules for adding a dependency

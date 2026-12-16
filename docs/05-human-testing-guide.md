@@ -244,7 +244,7 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ## Part B: Testing dbpilot
 
-*B0 and B1 are usable today, the rest is target. Run each section after its phase is built. Run dbpilot on the control VPS. Server counts below do not include it.*
+*B0, B1 and B2 are usable today, the rest is target. Run each section after its phase is built. Run dbpilot on the control VPS. Server counts below do not include it.*
 
 ### B0. Phase 0: servers · 1 VPS
 
@@ -284,13 +284,21 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ### B2. Phase 2: backup · 2 VPS
 
+*Usable today. Do Part A first. Follow "Set up backups" and "Restore" in section E of the [setup guide](./04-setup-guide.md). Test 2.1 is the gate of this phase: before it passes, no backup is trusted.*
+
 | # | Do this | Expect |
 |---|---|---|
+| 2.0 | Set up backups, and wait 5 minutes | The window grows by itself, up to about a minute ago |
 | 2.1 | Repeat the `BEFORE`/`AFTER` test and restore to the second VPS | Only `BEFORE` exists there. The original is unchanged |
-| 2.2 | Pick a time outside the window | Refused, with the valid range shown |
-| 2.3 | Revoke the R2 token for 10 minutes | Alert, and the gap is shown in the window |
+| 2.2 | Pick a time outside the window | Refused, and the new server is not changed |
+| 2.3 | Stop the agent on the database server for 20 minutes with `sudo systemctl stop pbm-agent`, in the provider's console, then start it | A problem is shown after 5 minutes. A gap, if there is one, is shown, and a new base backup runs by itself |
 | 2.4 | Delete a protected backup using the database server's credentials | Refused by storage |
 | 2.5 | Destroy the first VPS **and** your controller, then recover on new ones | Data and settings return. Record the total time |
+| 2.6 | Stop dbpilot in the middle of a backup and of a restore, then start it | Both continue, and neither runs twice |
+| 2.7 | Restore one base backup of a deleted database | Works |
+| 2.8 | After a restore, on the new server as `root`: `ls /etc/default/pbm-agent /etc/dbpilot/backup.yaml` and `systemctl is-active pbm-agent` | No files, and not active. The new server has no key of the old bucket |
+| 2.9 | Read `/var/lib/dbpilot/receipts`, the log of dbpilot and `journalctl -u pbm-agent`, and search for the secret access key | Not found |
+| 2.10 | Change the retention to 8 days, and look at the lock rules of the bucket in Cloudflare | They are one day longer than the retention |
 
 ### B3. Phase 3: failover · 3 VPS
 

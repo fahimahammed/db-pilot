@@ -26,10 +26,12 @@ Do these **on the target cluster**, in order:
 6. `pbm config --set pitr.enabled=false`
 7. `pbm restore --time="YYYY-MM-DDTHH:MM:SS"`
 8. Watch only with `pbm describe-restore <name> -c <config>`. **Run no other PBM command** and do not start `mongod`. It stops and starts several times.
-9. On `done`: restart `mongod` on all nodes, then `pbm-agent` on all nodes.
+9. On `done`: restart `mongod` on all nodes, then `pbm-agent` on all nodes when the cluster keeps the same storage.
 10. `pbm config --force-resync -w`
 11. Check the data: markers, counts, indexes, users.
 12. Take a new base backup, then turn PITR on again.
+
+dbpilot's own restore makes a **new** database, so it skips steps 10 and 12 and does not start `pbm-agent`: the agent would write into the bucket of the source. The new database gets its own bucket with `backup-setup`.
 
 `partlyDone` means that some nodes failed. The cluster can start, and those nodes copy data from the others.
 

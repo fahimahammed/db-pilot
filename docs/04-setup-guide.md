@@ -118,10 +118,15 @@ ping -c 3 <DB2_PRIVATE_IP>
 
 ## C. Prepare R2 storage
 
+Each database needs its own bucket and key, because the key is also on its server. The controller needs another bucket and key.
+
 1. In Cloudflare, create a bucket such as `dbpilot-lab`. Use it for nothing else.
-2. Create an R2 API token with **Object Read & Write** on that bucket only.
-3. Save these in your password manager: account ID, access key ID and secret access key.
-4. The endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, and the region is `auto`.
+2. Create an R2 API token with **Object Read & Write** on that bucket only. It gives an access key ID and a secret access key.
+3. Create a Cloudflare API token with the account permission **Workers R2 Storage: Edit**. dbpilot locks the backups with it. It stays on the control server, encrypted, and never reaches a database server.
+4. Save these in your password manager: account ID, access key ID, secret access key and API token.
+5. The endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, and the region is `auto`.
+
+**Amazon S3** also works. Make the bucket with Object Lock turned on, and a default retention in compliance mode of at least as many days as you keep backups. Use an access key that can read, write, list and delete objects in this bucket, and can read its Object Lock settings. The endpoint is `https://s3.<REGION>.amazonaws.com`. dbpilot shows a warning when the lock is missing.
 
 ## D. Run dbpilot on the control VPS
 
@@ -178,6 +183,7 @@ Everyone needs 2FA. Help for lockouts, on the control VPS:
 |---|---|
 | Lost password, authenticator or backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
 | Lost `master.key` | `pnpm dbpilot key recover` asks for the recovery key |
+| Lost control server | `pnpm dbpilot controller restore` on a new one. See [R5](./07-operations-runbook.md#r5-the-control-server-is-lost) |
 
 **Keep the recovery key offline.** You create it in the console, under **Users**. If `master.key` is lost and there is no recovery key, dbpilot does not start and its stored secrets cannot be read by anyone. The only way on is an empty data folder, where you add every server again. Your MongoDB servers are not affected.
 
@@ -212,13 +218,13 @@ If port 3000 is in use on your PC, use `ssh -L 3001:127.0.0.1:3000 ...` and open
 Never run both at once.
 
 1. Stop dbpilot on the old VPS and wait for running operations to finish.
-2. Create a controller backup and restore it on the new VPS with your recovery key.
+2. Follow [R5 of the runbook](./07-operations-runbook.md#r5-the-control-server-is-lost) on the new VPS. Press **Save now** under **Backups** before you stop the old one.
 3. Check that all servers show as healthy.
 4. Delete the old VPS.
 
 ## E. Create your first database
 
-*One node works now, but was tested with a simulated server only. Use a throwaway server and fake data. There are no backups before Phase 2. Three nodes arrive in Phase 3.*
+*One node works now, but was tested with a simulated server only. Use a throwaway server and fake data. Three nodes arrive in Phase 3.*
 
 1. Add the server under **Servers** and check it. Every blocking check must pass.
 2. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address, which `ip -4 addr` shows on the server. If applications use another public address, as on AWS EC2, enter that too.
@@ -251,7 +257,38 @@ dbpilot changes only records that it created itself.
 
 Users and passwords are not imported. Stop writes to the old database before the dump, because later changes are not copied.
 
+### Set up backups
+
+1. Prepare a bucket as in section C.
+2. Open the database and choose **Set up backups**. dbpilot writes, reads, lists and deletes a test file before it saves anything.
+3. The operation installs Percona Backup for MongoDB, locks the bucket and makes the first backup.
+4. Open **Backups** and the database. **What can be restored** shows the real window, read from the storage. A gap is shown there too.
+
+A base backup runs every day at the chosen time in UTC, and every change is saved about each minute. The default is 7 days. **Back up now** makes one more, with a label. A kept backup stays after the retention, but only the moment of that backup can then be restored.
+
+A database that was created before Phase 2 has an older helper on its server. The operation then says so and stops. Give the `dbpilot` user full `sudo` again as in step B2, using the provider's web console, and press **Continue**. dbpilot takes it away again.
+
+### Restore
+
+A restore always makes a **new** database on an unused server. Nothing happens to the old one, and it does not have to exist any more.
+
+1. Add and check a free server. Its disk needs about 1.3 times the size of the data.
+2. Under **Backups**, open the database. Choose a second in **UTC**, or one base backup.
+3. Choose the new name and server, and press **Restore**.
+4. At the end, dbpilot counts collections, documents, indexes and users, and checks that nothing is newer than the chosen second.
+5. Database users keep the passwords that they had at that time. Allow addresses, set up a DNS name and set up backups with **another** bucket on the new database. Give applications its new address and CA file.
+
+Do this as a **drill** every month, and delete the new database afterwards. The page shows when a restore was last proven and how long it took.
+
+### Back up the controller
+
+Under **Backups**, save a storage for **This controller**. You need a recovery key first. dbpilot then saves its own database every hour and after every operation, encrypted. Keep offline, together with the recovery key: the address, bucket and keys of this storage. Without them you cannot find the copy.
+
+SSH keys that were added with `pnpm dbpilot server add` are files on the control server and are not in the copy. Keep them somewhere else too.
+
 ### Delete a database
+
+With backups, dbpilot offers to make a last one and keep it. Backups of a deleted database stay in the bucket and can still be restored. dbpilot never deletes them, so delete the bucket in Cloudflare yourself when you do not need them any more.
 
 Type its name to confirm. MongoDB stops and the firewall closes. The data files stay in `/var/lib/mongodb`, and the server cannot hold another database until you install Ubuntu again. If the server is already gone, choose that option, so that dbpilot only forgets it.
 
@@ -268,4 +305,5 @@ Type its name to confirm. MongoDB stops and the firewall closes. The data files 
 | A creation fails with `ufw firewall is active` | Two firewalls would conflict | Run `sudo ufw disable`, then press Continue |
 | `The server helper is not built` | `pnpm build` was not run | Run it on the control VPS, then press Continue |
 | An application times out | Its address is not allowed | Allow it on the database page **and** in the provider's firewall |
+| `The bucket lock is set, but the storage still deletes locked files` | The API token cannot change bucket locks, or another rule is in the way | Check the token, then set up backups again |
 | R2 returns `SignatureDoesNotMatch` | Wrong secret or endpoint | Recreate the token and check the account ID |

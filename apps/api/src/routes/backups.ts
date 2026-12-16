@@ -36,7 +36,7 @@ const Summary = z.object({
 });
 const Detail = Summary.extend({
   kind: z.enum(['r2', 's3']), endpoint: z.string(), region: z.string(), bucket: z.string(), prefix: z.string(),
-  accessKeyId: z.string(), isProtected: z.boolean(), retentionDays: z.number(), startMinute: z.number(),
+  isProtected: z.boolean(), retentionDays: z.number(), startMinute: z.number(),
   /** When the storage was last read. Ranges, gaps and backups are from then. */
   at: z.number().nullable(), ranges: Ranges, gaps: Ranges, problems: z.array(z.string()),
   version: z.string(),

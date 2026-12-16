@@ -80,7 +80,7 @@ Required on every database VPS:
 
 **RustFS instead of R2:** RustFS also works for testing, but the database servers must be able to reach it. Run it on a spare VPS in the private network. R2 is simpler.
 
-**Limit every token:** one R2 bucket per cluster with read and write on that bucket only, and a Cloudflare DNS token for one zone only.
+**Limit every token:** one R2 bucket and one key for each cluster, with read and write on that bucket only. Another bucket and key for the controller. A Cloudflare DNS token for one zone only.
 
 ## Network ports
 
@@ -118,6 +118,6 @@ Docker is **not** needed on your PC.
 - [ ] One or more fresh Ubuntu 24.04 database VPS servers on the same private network
 - [ ] SSH key login works, and the user can run `sudo`
 - [ ] AVX check passes on every database server
-- [ ] R2 bucket created, with a token limited to that bucket
+- [ ] One R2 bucket for each database and one for the controller, each with a token limited to it
 - [ ] Node.js 26 and pnpm 12 installed on your PC and the control VPS
 - [ ] You can open your provider's web console, in case SSH or the firewall locks you out

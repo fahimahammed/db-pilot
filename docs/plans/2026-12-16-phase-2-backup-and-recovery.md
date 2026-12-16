@@ -49,18 +49,18 @@
 
 **Files:** `packages/backup/src/s3.ts`. **Produces:** `class S3Bucket { put, get, list(prefix, { after, delimiter }), delete, objectLock }`, `testAccess(bucket, prefix)`.
 
-- [ ] Signature checked against the example in Amazon's documentation; listing over several pages; errors name the code of the storage, never the key
+- [x] Signature checked against the example in Amazon's documentation; listing over several pages; errors name the code of the storage, never the key
 
 ### Task 2: Window, retention and locks
 
-**Files:** `packages/backup/src/{window,archive,retention,locks}.ts`. **Produces:** `restorable(backups, chunks): { ranges, gaps }`, `expired(...)`, `Archive.refresh()`, `lockRules(...)`, `R2Locks.apply(...)`.
+**Files:** `packages/backup/src/{window,archive,locks}.ts`. **Produces:** `restorable(backups, chunks): { ranges, gaps }`, `expired(...)`, `Archive.refresh()`, `lockRules(...)`, `R2Locks.apply(...)`.
 
-- [ ] A range starts one second after the last write of the first base backup in an unbroken row of oplog files, and ends with that row
-- [ ] The newest base backup before the window is never deleted, nor one that is kept
+- [x] A range starts one second after the last write of the first base backup in an unbroken row of oplog files, and ends with that row
+- [x] The newest base backup before the window is never deleted, nor one that is kept
 
 ### Task 3: Store
 
-- [ ] Migration 4: `backup_settings`, `backups`, `restores`; `BackupStore`; `KeyRing.sealSnapshot` and `openSnapshot`
+- [x] Migration 4: `backup_settings`, `backups`, `restores`; `BackupStore`; `KeyRing.sealSnapshot` and `openSnapshot`
 
 ### Task 4: Go helper
 
@@ -69,28 +69,37 @@
 | `backup.install` | `version` |
 | `backup.connect` | `password`, `archive`, `storage: { endpoint, region, bucket, prefix, accessKeyId, secretAccessKey }` |
 | `backup.run` | none. The receipt holds the name of the backup |
-| `backup.restore` | `from`, `to` (replica set names), `time` or `backup`, `password` |
-| `backup.disconnect` | none |
+| `backup.restore` | `from`, `to` (replica set names), `time` or `backup` |
 
-- [ ] Order of a restore exactly as in the `backup-recovery` skill; `Restart` of both services checked first
+- [x] Order of a restore exactly as in the `backup-recovery` skill; `Restart` of both services checked first
 
 ### Task 5: Operations and regular work
 
-- [ ] `backup-setup`, `backup-settings`, `backup`; `delete` with a last backup
-- [ ] Daily backup, backup after a gap, window every minute, retention every hour
+- [x] `backup-setup`, `backup-settings`, `backup`; `delete` with a last backup
+- [x] Daily backup, backup after a gap, window every minute, retention every hour
 
 ### Task 6: Restore and drill
 
-- [ ] `restore`: build the new database, restore, own passwords, forget the source's bucket, check the data, record the time
-- [ ] Connection lost at every step, as for `create`
+- [x] `restore`: build the new database, restore, own passwords, forget the source's bucket, check the data, record the time
+- [x] Connection lost at every step, as for `create`
 
 ### Task 7: Controller backup and recovery
 
-- [ ] Every hour and after each operation; `pnpm dbpilot controller restore` on an empty computer
+- [x] Every hour and after each operation; `pnpm dbpilot controller restore` on an empty computer
 
 ### Task 8: API, console, documents
 
-- [ ] Routes with their roles, Backups pages, browser tests with axe, guides and runbook
+- [x] Routes with their roles, Backups pages, browser tests with axe, guides and runbook
+
+## Changed while building
+
+| Change | Why |
+|---|---|
+| No `backup.disconnect` | `backup.restore` and `mongodb.retire` remove the keys themselves, so no moment exists in which they can be forgotten |
+| `backup.restore` takes no password | The account is already on the server from `backup.connect` |
+| `backup-setup` also works for new keys | One way to change the storage |
+| The storage for the controller can only be set in the console by an owner, not with an API token | Whoever sets it gets a copy of every secret, locked by the recovery key |
+| Backups of deleted databases are never deleted | Nobody looks after them, and a wrong guess cannot be undone |
 
 ## What only a real server can prove
 

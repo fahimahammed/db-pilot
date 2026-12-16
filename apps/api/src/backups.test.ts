@@ -76,7 +76,7 @@ describe('backups of a database', () => {
   test('never show a key', async () => {
     await setUp();
     const texts = [await details(), (await call('GET', '/api/backups')).body, (await call('GET', '/api/clusters/shop')).body, t.audit.list({ limit: 50 })];
-    for (const secret of [STORAGE.secretAccessKey, STORAGE.token]) {
+    for (const secret of [STORAGE.secretAccessKey, STORAGE.token, STORAGE.accessKeyId]) {
       expect(JSON.stringify(texts)).not.toContain(secret);
       expect(t.logs.join()).not.toContain(secret);
     }
