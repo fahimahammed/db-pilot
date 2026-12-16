@@ -97,16 +97,14 @@ export function planBackupSetup(deps: Pick<ClusterDeps, 'db' | 'keys'>, clusterI
 
 export const CONTROLLER_PREFIX = 'controller';
 
-/** The storage for backups of the controller. It is used at once, without an operation. */
-export async function saveStorage(
-  deps: Deps & Pick<ClusterDeps, 'resolve' | 'wait'>,
-  ownerId: typeof CONTROLLER,
-  input: NewStorage,
-): Promise<void> {
+/** For backups of the controller. `input` comes from checkStorage. Call activateControllerStorage next. */
+export const saveControllerStorage = (deps: Pick<Deps, 'db' | 'keys'>, input: NewStorage): void =>
+  save(deps, CONTROLLER, CONTROLLER_PREFIX, input);
+
+export async function activateControllerStorage(deps: Deps & Pick<ClusterDeps, 'wait'>): Promise<void> {
   const store = new BackupStore(deps.db);
-  save(deps, ownerId, CONTROLLER_PREFIX, await checkStorage(deps, input, CONTROLLER_PREFIX));
-  const settings = store.settings(ownerId);
-  if (!settings) throw new Error('The storage settings were not saved');
-  store.setProtected(ownerId, await protectStorage(deps, settings));
-  store.setState(ownerId, 'ready');
+  const settings = store.settings(CONTROLLER);
+  if (!settings) throw new Error('The controller has no backup storage');
+  store.setProtected(CONTROLLER, await protectStorage(deps, settings));
+  store.setState(CONTROLLER, 'ready');
 }

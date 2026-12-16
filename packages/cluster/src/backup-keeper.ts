@@ -12,6 +12,7 @@ const LATE_AFTER = 5 * MINUTE;
 /** After this, the row of oplog files will not continue by itself. */
 const STALLED_AFTER = 15 * MINUTE;
 const RETRY_AFTER = HOUR;
+const FRESH_MS = 10_000;
 
 export interface BackupView {
   /** When dbpilot last read the storage, or null when it never could. Everything below is from then. */
@@ -25,6 +26,7 @@ export interface BackupView {
   problems: string[];
 }
 interface Seen {
+  triedAt: number;
   archive: Archive;
   version: string;
   at: number | null;
@@ -59,6 +61,7 @@ export class BackupKeeper {
     const settings = this.#store.settings(clusterId);
     if (!settings) throw new NotFoundError('This database has no backups');
     const seen = this.#open(settings);
+    seen.triedAt = this.#deps.now();
     try {
       seen.contents = await seen.archive.refresh(this.#deps.now());
       seen.at = this.#deps.now();
@@ -67,6 +70,13 @@ export class BackupKeeper {
       seen.error = safeText(error instanceof Error ? error.message : String(error));
     }
     return this.#describe(settings, seen);
+  }
+
+  /** Asks the storage only when the last answer is older than some seconds. */
+  async fresh(clusterId: string): Promise<BackupView> {
+    const settings = this.#store.settings(clusterId);
+    const seen = settings && this.#open(settings);
+    return seen && this.#deps.now() - seen.triedAt < FRESH_MS ? this.#describe(settings, seen) : this.look(clusterId);
   }
 
   /** What is known without asking the storage. */
@@ -82,7 +92,7 @@ export class BackupKeeper {
     if (known?.version === version) return known;
     const seen: Seen = {
       archive: new Archive(openStorage(this.#deps, settings).bucket, prefix), version,
-      at: null, error: null, contents: { backups: [], chunks: [], leftovers: [] },
+      triedAt: 0, at: null, error: null, contents: { backups: [], chunks: [], leftovers: [] },
     };
     this.#seen.set(ownerId, seen);
     return seen;

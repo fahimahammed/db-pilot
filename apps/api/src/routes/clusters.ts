@@ -7,7 +7,7 @@ import {
   planCluster, planOperation, resolveDomain, secretContext, type StartInput, type Worker,
 } from '@dbpilot/cluster';
 import { ConflictError, NotFoundError, safeText, SERVER_NAME } from '@dbpilot/core';
-import { type ClusterRecord, ClusterStore, ServerStore } from '@dbpilot/store';
+import { BackupStore, type ClusterRecord, ClusterStore, ServerStore } from '@dbpilot/store';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { actorOf, ANY_ROLE } from '../access.ts';
@@ -15,18 +15,20 @@ import type { App, RouteDeps } from '../app.ts';
 import { HttpError } from '../http-error.ts';
 import { POLLED } from './operations.ts';
 
-const CHANGE = ['owner', 'operator'] as const;
+export const CHANGE = ['owner', 'operator'] as const;
 const DATABASE = /^[A-Za-z0-9_-]{1,63}$/;
 const ARCHIVE = /^[\w][\w.-]{0,199}$/;
 const DRIVER_DEFAULT_POOL = 100;
 
-const ByName = z.object({ name: z.string().max(32) });
-const IPv4 = z.string().refine((s) => isIPv4(s), 'enter an IPv4 address');
+export const ByName = z.object({ name: z.string().max(32) });
+export const ClusterName = z.string().regex(SERVER_NAME, 'start with a letter, then use a-z, 0-9 and "-", at most 32')
+  .refine((s) => !s.endsWith('-'), 'it cannot end with "-"');
+export const IPv4 = z.string().refine((s) => isIPv4(s), 'enter an IPv4 address');
 const DatabaseName = z.string().regex(DATABASE, 'use letters, numbers, "_" and "-", at most 63')
   .refine((s) => !['admin', 'local', 'config', 'dbpilot'].includes(s.toLowerCase()), 'this name is reserved');
 const Username = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/, 'start with a letter, then use letters, numbers, "_" and "-"')
   .refine((s) => !isReservedUser(s), 'names that start with dbpilot- are reserved');
-const Connections = z.int().min(50).max(64_000);
+export const Connections = z.int().min(50).max(64_000);
 const ItemState = z.enum(['saving', 'ready', 'deleting']);
 const value = z.number().nullable();
 
@@ -45,6 +47,8 @@ const Detail = Summary.extend({
     id: z.string(), purpose: z.enum(['database', 'ssh']), value: z.string(), note: z.string(),
     resolved: z.array(z.string()), state: ItemState,
   })),
+  /** Null until backups are set up. `to` is the newest second that can be restored. */
+  backups: z.object({ state: z.enum(['saving', 'ready']), to: z.number().nullable(), problem: z.string().nullable() }).nullable(),
   metrics: z.object({
     at: z.number(), role: z.enum(['primary', 'secondary', 'other']).nullable(), uptimeSeconds: value, cpuPercent: value,
     memoryUsedPercent: value, diskUsedPercent: value, diskFreeBytes: value, diskReadBytesPerSecond: value,
@@ -53,7 +57,7 @@ const Detail = Summary.extend({
     oplogWindowSeconds: value,
   }).nullable(),
 });
-const Started = z.object({ operationId: z.string() });
+export const Started = z.object({ operationId: z.string() });
 const StartedWithPassword = Started.extend({ password: z.string(), connectionString: z.string() });
 
 export interface ClusterServices {
@@ -61,16 +65,26 @@ export interface ClusterServices {
   worker: Worker;
   monitor: Monitor;
 }
+/** What other routes about databases use too. */
+export interface ClusterTools {
+  ready(name: string): ClusterRecord;
+  start(
+    req: FastifyRequest, reply: FastifyReply, cluster: ClusterRecord, type: OperationType, target: string,
+    save: () => StartInput | undefined,
+  ): string;
+  freeServer(name: string): string;
+}
 
 /** The largest pool for each app instance that keeps all of them below 80% of the limit. */
 export const poolSize = (maxConnections: number, instances: number): number =>
   Math.max(1, Math.min(DRIVER_DEFAULT_POOL, Math.floor((maxConnections * 0.8) / instances)));
 
 /** Every change is saved as an operation. The worker does it, and no route changes a server itself. */
-export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, worker, monitor }: ClusterServices): void {
+export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, worker, monitor }: ClusterServices): ClusterTools {
   const { change, db, keys } = deps;
   const clusters = new ClusterStore(db);
   const servers = new ServerStore(db);
+  const backups = new BackupStore(db);
 
   const connectionString = (c: ClusterRecord, user: { username: string; database: string } | null, password: string, instances = 1) => {
     const node = clusters.node(c.id);
@@ -87,6 +101,19 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     const cluster = clusters.getByName(name);
     if (cluster.status !== 'ready') throw new ConflictError('This database is not ready yet');
     return cluster;
+  };
+
+  const freeServer = (name: string): string => {
+    const server = servers.getByName(name);
+    const used = clusters.clusterOnServer(server.id);
+    if (used) throw new ConflictError(`${server.name} already holds the data of "${used.name}". Use a new server`);
+    return server.id;
+  };
+
+  const backupsOf = (id: string) => {
+    const settings = backups.settings(id);
+    const view = monitor.backups.view(id);
+    return settings && view ? { state: settings.state, to: view.ranges.at(-1)?.to ?? null, problem: view.problems[0] ?? null } : null;
   };
 
   /** Saves the wanted state, the operation and the audit record together. */
@@ -137,6 +164,7 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
         latestOperation: worker.latest(c.id) ?? null,
         users: clusters.users(c.id),
         rules: clusters.rules(c.id),
+        backups: backupsOf(c.id),
         metrics: monitor.health(c.id).metrics,
       };
     },
@@ -160,7 +188,7 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
       config: { access: CHANGE },
       schema: {
         body: z.strictObject({
-          name: z.string().regex(SERVER_NAME, 'start with a letter, then use a-z, 0-9 and "-", at most 32'),
+          name: ClusterName,
           server: z.string().max(32),
           /** On a network interface of the server. */
           address: IPv4,
@@ -173,12 +201,9 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     },
     async (req, reply) => {
       const { name, address, publicAddress = address, maxConnections } = req.body;
-      if (name.endsWith('-')) throw new HttpError(400, 'bad_input', 'name: it cannot end with "-"');
-      const server = servers.getByName(req.body.server);
-      const used = clusters.clusterOnServer(server.id);
-      if (used) throw new ConflictError(`${server.name} already holds the data of "${used.name}". Use a new server`);
+      const serverId = freeServer(req.body.server);
       const { operationId } = change(req, { action: 'cluster.create', target: name }, () =>
-        planCluster(clusterDeps, { name, serverId: server.id, address, publicAddress, maxConnections }, actorOf(req).email));
+        planCluster(clusterDeps, { name, serverId, address, publicAddress, maxConnections }, actorOf(req).email));
       worker.wake();
       return reply.code(202).header('location', `/api/operations/${operationId}`).send({ operationId });
     },
@@ -190,7 +215,7 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
       config: { access: ['owner'] },
       schema: {
         params: ByName,
-        body: z.strictObject({ confirm: z.string().max(100), serverIsGone: z.boolean().default(false) }),
+        body: z.strictObject({ confirm: z.string().max(100), serverIsGone: z.boolean().default(false), lastBackup: z.boolean().default(false) }),
         response: { 202: Started },
       },
     },
@@ -199,7 +224,12 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
       if (req.body.confirm !== c.name) {
         throw new HttpError(422, 'not_confirmed', 'Type the name of the database to confirm');
       }
-      return { operationId: start(req, reply, c, req.body.serverIsGone ? 'forget' : 'delete', c.name, () => undefined) };
+      const { serverIsGone, lastBackup } = req.body;
+      if (lastBackup && serverIsGone) throw new HttpError(400, 'bad_input', 'lastBackup: a server that is gone cannot make a backup');
+      if (lastBackup && backups.settings(c.id)?.state !== 'ready') throw new ConflictError('This database has no backup storage, so it cannot make a last backup');
+      return {
+        operationId: start(req, reply, c, serverIsGone ? 'forget' : 'delete', c.name, () => ({ params: { lastBackup } })),
+      };
     },
   );
 
@@ -456,6 +486,7 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
       return reply.code(202).send({ operationId: id });
     },
   );
+  return { ready, start, freeServer };
 }
 
 async function isGzip(file: string): Promise<boolean> {

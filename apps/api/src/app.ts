@@ -17,6 +17,7 @@ import { HttpError } from './http-error.ts';
 import type { ClusterDeps } from '@dbpilot/cluster';
 import { Monitor, Worker } from '@dbpilot/cluster';
 import { adminRoutes } from './routes/admin.ts';
+import { backupRoutes } from './routes/backups.ts';
 import { clusterRoutes } from './routes/clusters.ts';
 import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
@@ -201,7 +202,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   adminRoutes(app, routeDeps);
   serverRoutes(app, routeDeps);
   operationRoutes(app, routeDeps);
-  clusterRoutes(app, routeDeps, { deps: clusterDeps, worker, monitor });
+  const services = { deps: clusterDeps, worker, monitor };
+  backupRoutes(app, routeDeps, services, clusterRoutes(app, routeDeps, services));
   if (web) assetRoutes(app, web);
   deps.extraRoutes?.(app);
 

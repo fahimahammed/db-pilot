@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { FakeBucket } from '@dbpilot/backup/testing';
 import { ConnectionLostError } from '@dbpilot/core';
-import { BackupStore, ClusterStore, CONTROLLER, type Database, KeyRing, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
+import { BackupStore, ClusterStore, type Database, KeyRing, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { ControllerBackup, readSnapshot } from './controller-backup.ts';
 import { planCluster, planRestore } from './create.ts';
 import { Monitor } from './monitor.ts';
-import { checkStorage, type NewStorage, planBackupSetup, saveStorage } from './storage.ts';
+import { activateControllerStorage, checkStorage, type NewStorage, planBackupSetup, saveControllerStorage } from './storage.ts';
 import { FakeServer } from './testing.ts';
 import { type ClusterDeps, planOperation, type StartInput, Worker } from './worker.ts';
 import type { OperationType } from './operations.ts';
@@ -513,10 +513,14 @@ describe('restore', () => {
 
 describe('controller backup', () => {
   const settings = () => storage({ endpoint: 'https://controller.test', bucket: 'controller', accessKeyId: 'controller-key', token: null });
+  const useStorage = async (changes: Partial<NewStorage> = {}) => {
+    saveControllerStorage(deps, await checkStorage(deps, { ...settings(), ...changes }));
+    await activateControllerStorage(deps);
+  };
 
   test('needs a recovery key, then runs after every operation and can be opened without this controller', async () => {
     const backup = new ControllerBackup(deps);
-    await expect(saveStorage(deps, CONTROLLER, settings())).resolves.toBeUndefined();
+    await useStorage();
     expect(await backup.run()).toMatchObject({ problem: expect.stringContaining('recovery key') });
     const recoveryKey = keys.createRecoveryKey();
     worker.onFinished = () => void backup.run();
@@ -541,7 +545,7 @@ describe('controller backup', () => {
 
   test('many requests at once make few uploads', async () => {
     keys.createRecoveryKey();
-    await saveStorage(deps, CONTROLLER, settings());
+    await useStorage();
     const backup = new ControllerBackup(deps);
     other.requests = [];
     await Promise.all(Array.from({ length: 20 }, () => backup.run()));
@@ -550,7 +554,7 @@ describe('controller backup', () => {
 
   test('old copies go, the newest never', async () => {
     keys.createRecoveryKey();
-    await saveStorage(deps, CONTROLLER, { ...settings(), retentionDays: 30 });
+    await useStorage({ retentionDays: 30 });
     const backup = new ControllerBackup(deps);
     await backup.run();
     clock += 20 * DAY;
@@ -562,7 +566,7 @@ describe('controller backup', () => {
 
   test('storage trouble is shown, and the next success ends it', async () => {
     keys.createRecoveryKey();
-    await saveStorage(deps, CONTROLLER, settings());
+    await useStorage();
     const backup = new ControllerBackup(deps);
     other.down = true;
     expect((await backup.run()).problem).toContain('does not answer');

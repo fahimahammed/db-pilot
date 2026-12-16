@@ -181,6 +181,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@dbpilot/backup':
+        specifier: workspace:*
+        version: link:../../packages/backup
       '@dbpilot/cluster':
         specifier: workspace:*
         version: link:../../packages/cluster
@@ -214,6 +217,12 @@ importers:
 
   apps/cli:
     dependencies:
+      '@dbpilot/backup':
+        specifier: workspace:*
+        version: link:../../packages/backup
+      '@dbpilot/cluster':
+        specifier: workspace:*
+        version: link:../../packages/cluster
       '@dbpilot/core':
         specifier: workspace:*
         version: link:../../packages/core

@@ -11,6 +11,7 @@ import {
   serverList,
   userReset,
 } from './commands.ts';
+import { controllerRestore } from './controller-restore.ts';
 
 /** Resolves to '' when the input ends without an answer. */
 function ask(question: string): Promise<string> {
@@ -81,6 +82,17 @@ program
   .command('recover')
   .description('Make a new master key with the recovery key')
   .action(() => withDeps(keyRecover));
+
+program
+  .command('controller')
+  .description('The controller itself')
+  .command('restore')
+  .description('Make this computer the new controller, from the off-site backup and the recovery key')
+  .action(async () => {
+    process.exitCode = await controllerRestore({
+      ...pathsFrom(process.env), fetch, ask, print: (line) => console.log(line),
+    });
+  });
 
 try {
   await program.parseAsync();
