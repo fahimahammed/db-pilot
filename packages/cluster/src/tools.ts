@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Step } from '@dbpilot/core';
-import { BackupStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, type NodeRecord } from '@dbpilot/store';
+import { ConnectionLostError, type Step } from '@dbpilot/core';
+import { BackupStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, type NodeRecord, ServerStore } from '@dbpilot/store';
 import { Cloudflare } from './dns.ts';
-import { LoginRefusedError, type Mongo, type MongoLogin } from './mongo.ts';
+import { describeSet, type SetConfig, type SetMember, type SetStatus } from './members.ts';
+import { isMongoError, LoginRefusedError, type Mongo, type MongoLogin } from './mongo.ts';
 import { argsHash, type DatabaseNode } from './node.ts';
 
 export const MINUTE = 60_000;
@@ -43,7 +44,8 @@ export interface StepContext {
   wait?: (ms: number) => Promise<unknown>;
   operationId: string;
   cluster: ClusterRecord;
-  node: DatabaseNode;
+  /** The same connection for the same server during one operation. */
+  open: (record: NodeRecord) => DatabaseNode;
   params: Record<string, unknown>;
   secret: string | null;
   /** Everything here is hidden in errors. Steps can add to it. */
@@ -53,12 +55,52 @@ export interface StepContext {
 export type Plan = (c: Tools) => Step[];
 export type Answer = 'done' | 'not_done' | 'unsure';
 
+/** One server of the database. */
+export class Target {
+  readonly id: string;
+  readonly #t: Tools;
+  constructor(t: Tools, id: string) {
+    this.id = id;
+    this.#t = t;
+  }
+  get record(): NodeRecord {
+    return this.#t.clusters.member(this.id);
+  }
+  get node(): DatabaseNode {
+    return this.#t.c.open(this.record);
+  }
+  get serverName(): string {
+    return new ServerStore(this.#t.c.db).get(this.record.serverId).name;
+  }
+  /** Its id in the replica set. */
+  get setId(): number {
+    return this.record.number - 1;
+  }
+  /** What the replica set calls it. */
+  get host(): string {
+    const { hostname, address } = this.record;
+    return `${hostname ?? address}:27017`;
+  }
+  async helper(op: string, args: object = {}, timeoutMs?: number): Promise<void> {
+    await this.node.installHelper();
+    await this.node.helper(this.#t.c.operationId, op, args, timeoutMs === undefined ? {} : { timeoutMs });
+  }
+}
+
+/** The primary changed while a command was on its way, so nobody knows whether it was done. */
+const CHANGED_PRIMARY = [
+  'NotWritablePrimary', 'NotPrimaryNoSecondaryOk', 'NotPrimaryOrSecondary', 'PrimarySteppedDown', 'InterruptedDueToReplStateChange',
+  'ShutdownInProgress', 'InterruptedAtShutdown',
+];
+
 /** What the steps share. Desired state is read again for each step, never remembered. */
 export class Tools {
   readonly c: StepContext;
   readonly clusters: ClusterStore;
   readonly backups: BackupStore;
   readonly wait: (ms: number) => Promise<unknown>;
+  readonly #targets = new Map<string, Target>();
+  #lastPrimary: Target | undefined;
 
   constructor(c: StepContext) {
     this.c = c;
@@ -72,8 +114,26 @@ export class Tools {
   get cluster(): ClusterRecord {
     return this.clusters.get(this.c.cluster.id);
   }
-  get member(): NodeRecord {
-    return this.clusters.node(this.c.cluster.id);
+  target(id: string): Target {
+    const known = this.#targets.get(id) ?? new Target(this, id);
+    this.#targets.set(id, known);
+    return known;
+  }
+  /** Every server of the database that can still take part. Without one that a person called gone. */
+  get targets(): Target[] {
+    const { leaving, gone, survivor } = this.c.params;
+    return this.clusters.members(this.c.cluster.id)
+      .filter((n) => (typeof survivor === 'string' ? n.id === survivor : !(gone === true && n.id === leaving)))
+      .map((n) => this.target(n.id));
+  }
+  get joining(): Target[] {
+    return this.targets.filter((n) => n.record.state === 'joining');
+  }
+  /** For work on a database that can only have one server yet. */
+  get first(): Target {
+    const [first] = this.targets;
+    if (!first) throw new Error('This database has no server');
+    return first;
   }
   text(name: string): string {
     const value = this.c.params[name];
@@ -84,11 +144,47 @@ export class Tools {
     const { id, accountsSealed } = this.c.cluster;
     return JSON.parse(this.c.keys.unseal(accountsSealed, secretContext.accounts(id))) as Accounts;
   }
-  as<T>(login: MongoLogin | null, work: (m: Mongo) => Promise<T>): Promise<T> {
-    return this.c.node.mongo(this.cluster.caCertificate, login, work);
+  on<T>(n: Target, login: MongoLogin | null, work: (m: Mongo) => Promise<T>): Promise<T> {
+    return n.node.mongo(this.cluster.caCertificate, login, work);
+  }
+  /** Looks for it each time, because MongoDB can choose another one at any moment. */
+  async primary(): Promise<Target> {
+    const { targets } = this;
+    if (targets.length === 1) return this.first;
+    const ask = (n: Target) => this.on(n, null, async (m) => {
+      const hello = await m.command('admin', { hello: 1 });
+      return { n, isPrimary: hello['setName'] === this.cluster.name && hello['isWritablePrimary'] === true, election: String(hello['electionId'] ?? '') };
+    });
+    const last = this.#lastPrimary;
+    if (last && targets.includes(last) && (await ask(last).catch(() => undefined))?.isPrimary) return last;
+    const answers = await Promise.allSettled(targets.map(ask));
+    // For some seconds, an old primary that was cut off still believes that it is one.
+    const [newest] = answers.flatMap((a) => (a.status === 'fulfilled' && a.value.isPrimary ? [a.value] : []))
+      .sort((a, b) => b.election.localeCompare(a.election));
+    if (newest) return (this.#lastPrimary = newest.n);
+    const broken = answers.find((a) => a.status === 'rejected' && !(a.reason instanceof ConnectionLostError));
+    if (broken?.status === 'rejected') throw broken.reason;
+    const away = targets.filter((_, i) => answers[i]?.status === 'rejected').map((n) => n.serverName);
+    throw new ConnectionLostError(`The database has no primary at this moment${away.length > 0 ? `. No answer from ${away.join(' and ')}` : ''}`);
+  }
+  /** Works on the primary. */
+  async as<T>(login: MongoLogin | null, work: (m: Mongo) => Promise<T>): Promise<T> {
+    try {
+      return await this.on(await this.primary(), login, work);
+    } catch (error) {
+      if (isMongoError(error, ...CHANGED_PRIMARY)) throw new ConnectionLostError('The primary changed at this moment', { cause: error });
+      throw error;
+    }
+  }
+  get admin(): MongoLogin {
+    return { username: ADMIN, password: this.accounts().admin };
   }
   asAdmin<T>(work: (m: Mongo) => Promise<T>): Promise<T> {
-    return this.as({ username: ADMIN, password: this.accounts().admin }, work);
+    return this.as(this.admin, work);
+  }
+  /** The members as the primary sees them. */
+  readSet(): Promise<SetMember[]> {
+    return this.asAdmin(async (m) => describeSet(await readConfig(m), await readStatus(m)));
   }
   canLogIn(username: string, password: string): Promise<boolean> {
     return this.as({ username, password }, async (m) => {
@@ -99,9 +195,13 @@ export class Tools {
       throw error;
     });
   }
-  async helper(op: string, args: object = {}, timeoutMs?: number): Promise<void> {
-    await this.c.node.installHelper();
-    await this.c.node.helper(this.c.operationId, op, args, timeoutMs === undefined ? {} : { timeoutMs });
+  /** What the helper wrote down about this operation, on whichever server it ran. */
+  async receipt(op: string): Promise<{ result?: string } | undefined> {
+    const answers = await Promise.allSettled(this.targets.map(async (n) => (await n.node.status()).receipts[op]));
+    const found = answers.flatMap((a) => (a.status === 'fulfilled' ? [a.value] : [])).find((r) => r?.operationId === this.c.operationId);
+    const failed = answers.find((a) => a.status === 'rejected');
+    if (!found && failed?.status === 'rejected') throw failed.reason;
+    return found;
   }
   cloudflare(): { api: Cloudflare; zone: string; zoneId: string } {
     const settings = this.clusters.dns();
@@ -129,11 +229,67 @@ export function local(key: string, run: () => void | Promise<void>): Step {
 }
 
 /** For operations of the helper whose receipt is the whole answer. */
-export const helperStep = (t: Tools, key: string, op: string, args: object, timeoutMs: number): Step => ({
+export const helperStep = (n: Target, key: string, op: string, args: object, timeoutMs: number): Step => ({
   key,
-  run: () => t.helper(op, args, timeoutMs),
-  check: async () => ((await t.c.node.status()).receipts[op]?.argsSha256 === argsHash(args) ? 'done' : 'not_done'),
+  run: () => n.helper(op, args, timeoutMs),
+  check: async () => ((await n.node.status()).receipts[op]?.argsSha256 === argsHash(args) ? 'done' : 'not_done'),
 });
+
+/**
+ * The same step on several servers. One that is away does not stop the others, so an address rule
+ * still reaches every server that works. "Away" wins over "failed", because that work may go on.
+ */
+export function each(
+  t: Tools, key: string, pick: () => Target[], make: (n: Target) => Step, { oneByOne = false }: { oneByOne?: boolean } = {},
+): Step {
+  const made = new Map<string, Step>();
+  const stepFor = (n: Target): Step => {
+    const step = made.get(n.id) ?? make(n);
+    made.set(n.id, step);
+    return step;
+  };
+  const all = async <T>(work: (step: Step) => Promise<T>): Promise<T[]> => {
+    const targets = pick();
+    if (targets.length === 1 && targets[0] && t.targets.length === 1) return [await work(stepFor(targets[0]))];
+    const results: T[] = [];
+    const problems: { lost: boolean; text: string; cause: unknown }[] = [];
+    const one = async (n: Target): Promise<void> => {
+      try {
+        results.push(await work(stepFor(n)));
+      } catch (cause) {
+        problems.push({ lost: cause instanceof ConnectionLostError, text: `${n.serverName}: ${cause instanceof Error ? cause.message : String(cause)}`, cause });
+      }
+    };
+    if (oneByOne) {
+      for (const n of targets) if (problems.length === 0) await one(n);
+    } else {
+      await Promise.all(targets.map(one));
+    }
+    if (problems.length === 0) return results;
+    const text = problems.map((p) => p.text).join('. ');
+    const lost = problems.find((p) => p.lost);
+    throw lost ? new ConnectionLostError(text, { cause: lost.cause }) : new Error(text, { cause: problems[0]?.cause });
+  };
+  return {
+    key,
+    run: async () => {
+      const several = t.targets.length > 1;
+      await all(async (step) => {
+        if (several && (await step.check()) === 'done') return;
+        await step.run();
+      });
+    },
+    check: async () => {
+      const answers = await all((step) => step.check());
+      return answers.includes('unsure') ? 'unsure' : answers.includes('not_done') ? 'not_done' : 'done';
+    },
+  };
+}
+
+export const readConfig = async (m: Mongo): Promise<SetConfig> =>
+  (await m.command('admin', { replSetGetConfig: 1 }))['config'] as SetConfig;
+export const readStatus = async (m: Mongo): Promise<SetStatus> =>
+  (await m.command('admin', { replSetGetStatus: 1 })) as unknown as SetStatus;
 
 export async function isPrimary(m: Mongo, name: string): Promise<boolean> {
   const hello = await m.command('admin', { hello: 1 });

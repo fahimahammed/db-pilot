@@ -5,8 +5,8 @@ import type { Mongo } from './mongo.ts';
 import { argsHash } from './node.ts';
 import { openStorage, protectStorage } from './storage.ts';
 import {
-  type Accounts, ADMIN, BACKUP, helperStep, INSTALL_MS, isReservedUser, local, MINUTE, MONITOR, MONITOR_ROLES, saveUser,
-  secretContext, type Tools, userExists, waitForPrimary,
+  type Accounts, ADMIN, BACKUP, each, helperStep, INSTALL_MS, isReservedUser, local, MINUTE, MONITOR, MONITOR_ROLES, saveUser,
+  secretContext, type Target, type Tools, userExists, waitForPrimary,
 } from './tools.ts';
 
 export const PBM_VERSION = '2.17.1';
@@ -34,8 +34,8 @@ async function lock(t: Tools): Promise<void> {
 }
 export const protect = (t: Tools): Step => local('protect-storage', () => lock(t));
 
-export const installAgent = (t: Tools): Step =>
-  helperStep(t, 'install-backup-agent', 'backup.install', { version: PBM_VERSION }, INSTALL_MS);
+export const installAgent = (t: Tools, pick: () => Target[]): Step =>
+  each(t, 'install-backup-agent', pick, (n) => helperStep(n, 'install-backup-agent', 'backup.install', { version: PBM_VERSION }, INSTALL_MS));
 
 function backupPassword(t: Tools): string {
   const { backup } = t.accounts();
@@ -62,20 +62,26 @@ export const createAccount = (t: Tools): Step => ({
 });
 
 /** With the storage of another database, only for reading: it must never get this one's oplog. */
-export const connect = (t: Tools, ownerId: string): Step => {
+export const connect = (t: Tools, ownerId: string, pick: () => Target[]): Step =>
+  // One by one, because each of them writes the same settings into the database.
+  each(t, 'connect-storage', pick, (n) => connectOne(t, ownerId, n), { oneByOne: true });
+
+const connectOne = (t: Tools, ownerId: string, n: Target): Step => {
   const args = () => {
     const { endpoint, region, bucket, prefix, accessKeyId } = settingsOf(t, ownerId);
     const { secretAccessKey } = storageOf(t, ownerId).secrets;
     return {
       password: backupPassword(t), archive: ownerId === t.cluster.id,
       storage: { endpoint, region, bucket, prefix, accessKeyId, secretAccessKey },
+      // Agents of other servers may come later. A single server has none, and its helper may be older.
+      ...(t.targets.length > 1 && { member: n.host }),
     };
   };
   return {
     key: 'connect-storage',
-    run: () => t.helper('backup.connect', args(), 30 * MINUTE),
+    run: () => n.helper('backup.connect', args(), 30 * MINUTE),
     check: async () => {
-      const { receipts, backup } = await t.c.node.status();
+      const { receipts, backup } = await n.node.status();
       return receipts['backup.connect']?.argsSha256 === argsHash(args()) && backup?.active === 'active' ? 'done' : 'not_done';
     },
   };
@@ -83,16 +89,16 @@ export const connect = (t: Tools, ownerId: string): Step => {
 
 export const run = (t: Tools, key: string): Step => ({
   key,
-  run: () => t.helper('backup.run', {}, DAY_MS),
-  check: async () =>
-    ((await t.c.node.status()).receipts['backup.run']?.operationId === t.c.operationId ? 'done' : 'not_done'),
+  // PBM itself chooses the server that makes it, and prefers a secondary.
+  run: async () => (await t.primary()).helper('backup.run', {}, DAY_MS),
+  check: async () => ((await t.receipt('backup.run')) ? 'done' : 'not_done'),
 });
 
 /** "PBM said so" is not enough: the files are looked for in the storage. */
 export const checkBackup = (t: Tools): Step =>
   local('check-backup', async () => {
-    const receipt = (await t.c.node.status()).receipts['backup.run'];
-    if (!receipt?.result || receipt.operationId !== t.c.operationId) throw new Error('The server does not know the name of the backup');
+    const receipt = await t.receipt('backup.run');
+    if (!receipt?.result) throw new Error('The server does not know the name of the backup');
     const { bucket, settings } = storageOf(t, t.cluster.id);
     const { backups } = await new Archive(bucket, settings.prefix).refresh();
     const made = backups.find((b) => b.name === receipt.result);
@@ -140,7 +146,7 @@ export const checkSource = (t: Tools): Step =>
     if (base.mongodb !== t.cluster.version) {
       throw new Error(`This backup is from MongoDB ${base.mongodb}, and the new database would have ${t.cluster.version}`);
     }
-    const { diskFreeGb } = await collectFacts(await t.c.node.session());
+    const { diskFreeGb } = await collectFacts(await t.first.node.session());
     // The data, its oplog and the files that PBM makes meanwhile.
     const neededGb = Math.ceil((base.uncompressed * 1.3) / GB);
     if (!(diskFreeGb >= neededGb)) throw new Error(`The data needs about ${neededGb} GB, and the new server has ${diskFreeGb} GB free`);
@@ -152,9 +158,8 @@ export const restoreData = (t: Tools): Step => {
   });
   return {
     key: 'restore-data',
-    run: async () => t.helper('backup.restore', await args(), DAY_MS),
-    check: async () =>
-      ((await t.c.node.status()).receipts['backup.restore']?.operationId === t.c.operationId ? 'done' : 'not_done'),
+    run: async () => t.first.helper('backup.restore', await args(), DAY_MS),
+    check: async () => ((await t.receipt('backup.restore')) ? 'done' : 'not_done'),
   };
 };
 

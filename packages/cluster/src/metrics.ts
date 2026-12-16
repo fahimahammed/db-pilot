@@ -1,5 +1,7 @@
 import type { Mongo } from './mongo.ts';
+import type { SetConfig, SetStatus } from './members.ts';
 import type { DatabaseNode } from './node.ts';
+import { readConfig, readStatus } from './tools.ts';
 
 /** `null` means that the value is not known. It is never shown as zero. */
 export interface Metrics {
@@ -18,7 +20,7 @@ export interface Metrics {
   connectionLimit: number | null;
   operationsPerSecond: number | null;
   cacheUsedPercent: number | null;
-  /** Needs a second member, so it is always null for one node. */
+  /** Behind the primary. Null for the primary itself, and when nobody knows. */
   replicationLagSeconds: number | null;
   oplogWindowSeconds: number | null;
 }
@@ -36,6 +38,8 @@ interface Counters {
 export interface Sample {
   metrics: Metrics;
   counters: Counters;
+  /** The replica set, as this server sees it. */
+  set: { config: SetConfig; status: SetStatus };
 }
 
 const SECTOR_BYTES = 512;
@@ -92,12 +96,14 @@ async function readMongo(m: Mongo) {
     return wall instanceof Date ? wall.getTime() : null;
   };
   const [first, last] = [await oplogTime(1), await oplogTime(-1)];
+  const set = { config: await readConfig(m), status: await readStatus(m) };
   const counters = status['opcounters'] as Record<string, unknown> | undefined;
   const counted = ['insert', 'query', 'update', 'delete', 'getmore', 'command'].map((key) => num(counters?.[key]));
   const connections = status['connections'] as Record<string, unknown> | undefined;
   const [current, available] = [num(connections?.['current']), num(connections?.['available'])];
   const cache = (status['wiredTiger'] as { cache?: Record<string, unknown> } | undefined)?.cache;
   return {
+    set,
     role: hello['isWritablePrimary'] === true ? 'primary' as const : hello['secondary'] === true ? 'secondary' as const : 'other' as const,
     uptimeSeconds: num(status['uptime']),
     connections: current,
@@ -134,6 +140,7 @@ export async function takeSample(
   };
   return {
     counters,
+    set: mongo.set,
     metrics: {
       at,
       role: mongo.role,
