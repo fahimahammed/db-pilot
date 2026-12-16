@@ -704,3 +704,9 @@ Checked on 2026-12-16. Recheck version and price facts before each release.
 | S18 | [Ubuntu 24.04 package index](http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/) (kernel package versions) |
 
 **Project references:** [`docs/`](./docs/README.md) holds the implementation, setup, testing and production guides. [`docs/mongodb/`](./docs/mongodb/README.md) holds replica set procedures for deploy, expand, replace, remove, arbiter and multi-region. `idea-mvp/` holds the earlier Databasify and `db-house` analysis. It is git-ignored, so it exists only on machines that have a copy.
+
+
+
+
+Resume this session with:
+claude --resume 936dc07b-6047-481d-9ce2-6216c320c3a9
