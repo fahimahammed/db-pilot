@@ -250,12 +250,13 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 | # | Do this | Expect |
 |---|---|---|
-| 0.1 | Add the server | The fingerprint matches the one from your provider's console |
-| 0.2 | Answer "no" to the fingerprint | Nothing is saved |
+| 0.1 | Add the server in the console | The fingerprint matches the one from your provider's console |
+| 0.2 | Choose "It does not match" for the fingerprint | Nothing is saved |
 | 0.3 | Check the server | All blocking checks pass |
 | 0.4 | On the database server run `sudo rm /etc/ssh/ssh_host_*`, `sudo dpkg-reconfigure openssh-server` and `sudo systemctl restart ssh`, then check again | Refused: the host key changed |
 | 0.5 | Add a wrong IP | Clear timeout message in about 15 seconds |
-| 0.6 | Sign in as a Viewer and try to add a server | Refused, and recorded in the audit log |
+| 0.6 | Invite a Viewer under **Users**, and sign in as them in a private browser window | They see the servers, but no button to add or check one |
+| 0.7 | Close the SSH tunnel while the console is open, then open it again | The console says that it cannot reach the controller, then works again without a reload |
 
 ### B1. Phase 1: one node · 1 VPS
 

@@ -20,7 +20,7 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 | HTTPS | Caddy | 2.x | Automatic certificates | Nginx: manual certificates |
 | Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert | Pin in Phase 1 | Light enough for a small VPS | Prometheus with Loki: more memory and parts |
 | CLI | Commander | 15.1 | Common and small | |
-| Tests | Vitest, Playwright | 5.1, 1.66 | Fast unit tests and real browser tests | |
+| Tests | Vitest, Playwright | 5.1, 1.66 | Fast unit tests and real browser tests. The test browser is kept in the project folder | |
 
 ## Database servers
 

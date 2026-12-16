@@ -7,7 +7,7 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | Servers and the API work from source. The rest is *target* |
+| D. Run dbpilot on the control VPS | The console, servers and the API work from source. The rest is *target* |
 | E. Create your first database | *Target*, Phase 1 and 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.
@@ -146,20 +146,21 @@ dbpilot shows the server's fingerprint and asks you to confirm it. Accept it **o
 To update after pushing new code:
 
 ```bash
-cd ~/dbpilot && git pull --ff-only && pnpm install --frozen-lockfile && pnpm test
+cd ~/dbpilot && git pull --ff-only && pnpm install --frozen-lockfile && pnpm test && pnpm build
 ```
 
 State is stored in `~/.dbpilot` on the control VPS. Change this with `DBPILOT_DATA_DIR`. Keep it on the VPS's own disk, never on network storage.
 
 ### Start the controller
 
-*Works now, API only. The web console arrives in slice 0C. Tested on a Mac, not yet on a real VPS.*
+*Works now. Tested on a Mac, not yet on a real VPS.*
 
 ```bash
+pnpm build    # the web console. Repeat after every update of the code
 pnpm start
 ```
 
-The first start prints a **setup code**. Only someone who can read it can create the first owner, so do not share it. The API listens on `127.0.0.1:3000` only. Only one controller can run at a time. After a crash, wait 30 seconds before you start it again.
+The first start prints a **setup code**. Only someone who can read it can create the first owner, so do not share it. The console and the API listen on `127.0.0.1:3000` only. Only one controller can run at a time. After a crash, wait 30 seconds before you start it again.
 
 | Setting | Default | Use |
 |---|---|---|
@@ -176,34 +177,27 @@ Everyone needs 2FA. Help for lockouts, on the control VPS:
 | Lost password, authenticator and backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
 | Lost `master.key` | `pnpm dbpilot key recover` asks for the recovery key |
 
-**Create the owner.** Until the web console exists, use `curl` in a second terminal on the control VPS. `read` keeps the password out of your shell history:
-
-```bash
-API=http://127.0.0.1:3000/api; JAR=$(mktemp)
-post() { curl -sS -b "$JAR" -c "$JAR" -H 'content-type: application/json' --data-binary @- "$API/$1"; echo; }
-read -rp 'Setup code: ' CODE; read -rp 'Email: ' EMAIL; read -rsp 'Password (12 or more characters, no " or \\): ' PASS; echo
-
-echo "{\"setupCode\":\"$CODE\",\"email\":\"$EMAIL\",\"password\":\"$PASS\"}" | post setup
-curl -sS -b "$JAR" -X POST "$API/2fa/enroll"; echo      # add this secret to your authenticator app
-read -rp '6-digit code: ' TOTP
-echo "{\"code\":\"$TOTP\"}" | post 2fa/confirm              # store the 10 backup codes
-curl -sS -b "$JAR" -X POST "$API/recovery-key"; echo    # store this key offline
-rm "$JAR"; unset PASS
-```
-
-**Keep the recovery key offline.** If `master.key` is lost and there is no recovery key, dbpilot does not start and its stored secrets cannot be read by anyone. The only way on is an empty data folder, where you add every server again. Your MongoDB servers are not affected.
+**Keep the recovery key offline.** You create it in the console, under **Users**. If `master.key` is lost and there is no recovery key, dbpilot does not start and its stored secrets cannot be read by anyone. The only way on is an empty data folder, where you add every server again. Your MongoDB servers are not affected.
 
 Sign-in attempts are limited for each address. Everyone who comes through an SSH tunnel counts as one address, so 20 wrong attempts make all of them wait up to 15 minutes.
 
 ### Open the console from your PC
 
-*Target: slice 0C.* Until Phase 4 adds HTTPS, the console listens only on the VPS itself. Reach it through an SSH tunnel:
+Until Phase 4 adds HTTPS, the console listens only on the VPS itself. Reach it through an SSH tunnel:
 
 ```bash
 ssh -L 3000:127.0.0.1:3000 dbpilot@<CONTROL_VPS_IP>
 ```
 
-Then open `http://localhost:3000` on your PC.
+Then open `http://localhost:3000` on your PC. Keep the terminal open while you use the console.
+
+1. **First time:** enter the setup code, your email and a password. Scan the QR code with an authenticator app, then store the 10 backup codes. They are shown once.
+2. **Create a recovery key** when the console reminds you, and store it offline.
+3. **Add a server:** you need its address, the login user and the private SSH key from section B. That key is on the control VPS: show it there with `cat ~/.ssh/dbpilot_lab` and paste all of it, with the first and last line. Compare the fingerprint with the one from your provider's console before you continue.
+4. **Check it.** A check only reads from the server.
+5. **Invite others** under **Users**. Send the invite code to them yourself, because dbpilot sends no email.
+
+If port 3000 is in use on your PC, use `ssh -L 3001:127.0.0.1:3000 ...` and open `http://localhost:3001`.
 
 ### Packaged release
 
