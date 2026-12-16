@@ -8,6 +8,8 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const HEADER_BYTES = 1 + IV_BYTES + TAG_BYTES;
 
+const SNAPSHOT = Buffer.from('dbpilot controller backup 1\n');
+
 type Slot = 'master' | 'recovery';
 
 /**
@@ -57,9 +59,7 @@ export class KeyRing {
         }
         const wrapped = readSlot(db, 'recovery');
         if (!wrapped) throw new Error('This database has no recovery key');
-        const text = recoveryKey.replace(/[\s-]/g, '');
-        const key = /^[0-9a-f]{64}$/i.test(text) ? Buffer.from(text, 'hex') : undefined;
-        const dataKey = key && unwrap(wrapped, key, 'recovery');
+        const dataKey = unwrapWithRecoveryKey(wrapped, recoveryKey);
         if (!dataKey) throw new Error('This recovery key does not match this database');
         writeSlot(db, 'master', encrypt(dataKey, createMasterKey(masterKeyFile), 'slot:master'));
         return new KeyRing(db, dataKey);
@@ -78,6 +78,27 @@ export class KeyRing {
 
   hasRecoveryKey(): boolean {
     return readSlot(this.#db, 'recovery') !== undefined;
+  }
+
+  /** Encrypts a copy of the database. The result also holds the data key, locked by the recovery key. */
+  sealSnapshot(plain: Buffer): Buffer {
+    const wrapped = readSlot(this.#db, 'recovery');
+    if (!wrapped) throw new Error('Create a recovery key first. Without it, nobody could open the backup');
+    const length = Buffer.alloc(2);
+    length.writeUInt16BE(wrapped.length);
+    return Buffer.concat([SNAPSHOT, length, wrapped, encrypt(plain, this.#dataKey, 'snapshot')]);
+  }
+
+  /** Needs nothing from the old controller, only the recovery key. */
+  static openSnapshot(sealed: Buffer, recoveryKey: string): Buffer {
+    const start = SNAPSHOT.length + 2;
+    if (sealed.length < start || !sealed.subarray(0, SNAPSHOT.length).equals(SNAPSHOT)) {
+      throw new Error('This file is not a controller backup');
+    }
+    const end = start + sealed.readUInt16BE(SNAPSHOT.length);
+    const dataKey = unwrapWithRecoveryKey(sealed.subarray(start, end), recoveryKey);
+    if (!dataKey) throw new Error('This recovery key does not match this backup');
+    return decrypt(sealed.subarray(end), dataKey, 'snapshot');
   }
 
   /** Returns a new recovery key to keep offline. The previous one stops working. */
@@ -115,6 +136,11 @@ function unwrap(wrapped: Buffer, key: Buffer, slot: Slot): Buffer | undefined {
   } catch {
     return undefined;
   }
+}
+
+function unwrapWithRecoveryKey(wrapped: Buffer, recoveryKey: string): Buffer | undefined {
+  const text = recoveryKey.replace(/[\s-]/g, '');
+  return /^[0-9a-f]{64}$/i.test(text) ? unwrap(wrapped, Buffer.from(text, 'hex'), 'recovery') : undefined;
 }
 
 function readSlot(db: Database, kind: Slot): Buffer | undefined {

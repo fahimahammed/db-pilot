@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type Database, openDatabase } from './database.ts';
 import { KeyRing } from './key-ring.ts';
 
@@ -110,4 +110,30 @@ test('recovery without a recovery key explains why', () => {
   KeyRing.open(db, file);
   rmSync(file);
   expect(() => KeyRing.recover(db, file, 'AB'.repeat(32))).toThrow(/no recovery key/i);
+});
+
+describe('controller snapshot', () => {
+  test('opens with the recovery key alone', () => {
+    const keys = KeyRing.open(db, file);
+    const recoveryKey = keys.createRecoveryKey();
+    const sealed = keys.sealSnapshot(Buffer.from('the database'));
+    expect(sealed.includes('the database')).toBe(false);
+    expect(KeyRing.openSnapshot(sealed, recoveryKey.toLowerCase()).toString()).toBe('the database');
+  });
+
+  test('refuses another key, a changed file and something else', () => {
+    const keys = KeyRing.open(db, file);
+    const recoveryKey = keys.createRecoveryKey();
+    const sealed = keys.sealSnapshot(Buffer.from('the database'));
+    expect(() => KeyRing.openSnapshot(sealed, '0'.repeat(64))).toThrow('does not match');
+    for (const at of [0, 20, sealed.length - 1]) {
+      const changed = Buffer.from(sealed);
+      changed[at] = (changed[at] ?? 0) ^ 1;
+      expect(() => KeyRing.openSnapshot(changed, recoveryKey)).toThrow();
+    }
+    expect(() => KeyRing.openSnapshot(Buffer.from('hello'), recoveryKey)).toThrow('not a controller backup');
+  });
+
+  test('is not made without a recovery key, because nobody could open it', () =>
+    expect(() => KeyRing.open(db, file).sealSnapshot(Buffer.from('x'))).toThrow('Create a recovery key first'));
 });

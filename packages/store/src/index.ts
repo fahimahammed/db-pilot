@@ -7,3 +7,4 @@ export * from './audit-store.ts';
 export * from './server-key.ts';
 export * from './paths.ts';
 export * from './cluster-store.ts';
+export * from './backup-store.ts';

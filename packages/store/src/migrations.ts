@@ -113,4 +113,25 @@ export const MIGRATIONS: readonly string[] = [
     id INTEGER PRIMARY KEY CHECK (id = 1), zone TEXT NOT NULL, zone_id TEXT NOT NULL, token_sealed BLOB NOT NULL
   ) STRICT;
   `,
+  `
+  -- One storage for each database, and one for the controller itself. They stay after a database is deleted.
+  CREATE TABLE backup_settings (
+    owner_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('r2', 's3')),
+    endpoint TEXT NOT NULL, region TEXT NOT NULL, bucket TEXT NOT NULL, prefix TEXT NOT NULL,
+    access_key_id TEXT NOT NULL UNIQUE, secrets_sealed BLOB NOT NULL,
+    retention_days INTEGER NOT NULL, start_minute INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('saving', 'ready')), protected INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (endpoint, bucket)
+  ) STRICT;
+  -- What PBM does not know about a backup. The list of backups itself is in the storage.
+  CREATE TABLE backups (
+    cluster_id TEXT NOT NULL, name TEXT NOT NULL, label TEXT NOT NULL, keep INTEGER NOT NULL,
+    requested_by TEXT NOT NULL, PRIMARY KEY (cluster_id, name)
+  ) STRICT;
+  CREATE TABLE restores (
+    id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, wanted TEXT NOT NULL,
+    drill INTEGER NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, report TEXT
+  ) STRICT;
+  CREATE INDEX restores_by_source ON restores (source_id);
+  `,
 ];
