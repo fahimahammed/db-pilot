@@ -2,7 +2,7 @@
 
 **Status:** draft for approval · **Researched:** 2026-12-16 · **Phase:** requirements, no code yet
 
-dbpilot is a MongoDB hosting and management platform. You install it on one controller server and connect your database servers over SSH. It then builds and operates production MongoDB replica sets on them, covering failover, TLS, backups, point-in-time recovery, DNS, monitoring, scaling and updates.
+dbpilot is a MongoDB hosting and management platform. You install it on one control VPS and connect your database servers over SSH. It then builds and operates production MongoDB replica sets on them, covering failover, TLS, backups, point-in-time recovery, DNS, monitoring, scaling and updates.
 
 Applications always connect directly to MongoDB. If dbpilot is down, databases keep serving and failover keeps working.
 
@@ -21,12 +21,12 @@ Priorities used below: **P0** = first production release, **P1** = next release,
 | D3 | **Every database is a replica set from day one**, even a single node | PBM needs replication enabled, and a one-member set can grow to three members without rebuilding the data. |
 | D4 | **MongoDB handles failover. dbpilot only observes it** | The controller must never be a single point of failure for database traffic. |
 | D5 | **Clients use a `mongodb+srv://` address with stable per-member hostnames** | Drivers find the new primary themselves, so failover does not wait for a DNS change. A separate "current primary" record exists only for tools that cannot use a replica set address. |
-| D6 | **Native packages with systemd** on database servers, not containers | Physical restore has to stop and start `mongod`. Native services keep that path simple and match the procedures in [`docs/`](./docs/). |
+| D6 | **Native packages with systemd** on database servers, not containers | Physical restore has to stop and start `mongod`. Native services keep that path simple and match the procedures in [`docs/mongodb/`](./docs/mongodb/README.md). |
 | D7 | **Manage servers over SSH with a small root-owned helper**, not a custom always-on agent | There is no dbpilot daemon to patch on every server. Standard tools (`pbm-agent`, metrics and log shippers) still run on each node. |
 | D8 | **A restore creates a new cluster by default** | A wrong timestamp must not destroy the only good copy. |
 | D9 | **Auto scaling starts as recommendations.** Automatic actions come later, and only on supported cloud providers | Software cannot add CPU or RAM to a server you own. More replicas add read capacity, not write capacity. |
 | D10 | **First release is self-hosted, for one organisation.** Selling it as a public service is blocked until a legal review | See the licence warning below. |
-| D11 | **The controller stores its state in one SQLite file**, not PostgreSQL | There is one controller and few writes, so a separate database server adds work without benefit. Metrics and logs are stored elsewhere. The trade-off is that only one controller can be active, which the design already assumes. |
+| D11 | **The controller stores its state in one SQLite file**, not PostgreSQL | There is one controller VPS and few writes, so a separate database server adds work without benefit. Metrics and logs are stored elsewhere. The trade-off is that only one controller can be active, which the design already assumes. |
 
 > **⚠️ Licence warning: resolve before selling hosting.** MongoDB and PSMDB use the Server Side Public License (SSPL). MongoDB's FAQ says a company offering publicly available MongoDB as a service "must release the software it uses to offer such service under the terms of the SSPL", including management, UI, API, automation, monitoring, backup and hosting software. Internal use is not treated as offering it to third parties. [S4] This is a business decision that needs a lawyer. The options are to release the whole service under SSPL, to obtain a commercial licence, or to stay self-hosted.
 
@@ -382,7 +382,7 @@ Only one changing operation runs per cluster at a time. Steps must be safe to re
 |---|---|---|---|
 | FR-30 | Automatic backups | Daily base backup from a secondary where possible, with schedule and retention settings. Default retention is 7 days | P0 |
 | FR-31 | Manual backup | Runs on demand, can be labelled, and can be kept past normal retention | P0 |
-| FR-32 | S3-compatible storage | Write, read, list and delete are tested when storage is added. RustFS is qualified for development and R2 for production | P0 |
+| FR-32 | S3-compatible storage | Write, read, list and delete are tested when storage is added. R2 is qualified first, then RustFS | P0 |
 | FR-33 | Restore to any second in the window | The restored data matches a known marker before and after the chosen time. Gaps in the window are shown, not hidden | P0 |
 | FR-34 | Restore drills | A scheduled drill restores to a temporary target, checks the data, and records the real recovery time | P0 manual, P1 scheduled |
 | FR-35 | Protect backups from deletion | A stolen database-server credential cannot delete protected backups | P0 |
@@ -507,11 +507,11 @@ The controller can reach every database server, so it is the most valuable targe
 | Backup | Percona Backup for MongoDB | Physical, incremental and point-in-time recovery |
 | Migration | Percona ClusterSync for MongoDB 1.x | Continuous sync. The target must be PSMDB, which matches D1 |
 | Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert, vmagent, Vector | Light enough for one controller, with push-based collection |
-| Storage | RustFS in development, Cloudflare R2 in production | RustFS reached 1.0 in September 2026. MinIO's community repository is archived. R2's free tier includes 10 GB [S14][S16][S17] |
-| Controller packaging | Docker Compose with Caddy | Simple install, automatic HTTPS and rollback |
-| Tests | Vitest, Playwright, real VMs | Containers cannot prove systemd, kernel or reboot behaviour |
+| Storage | Cloudflare R2 for VPS testing and production. RustFS is the self-hosted option | RustFS reached 1.0 in September 2026. MinIO's community repository is archived. R2's free tier includes 10 GB [S14][S16][S17] |
+| Controller packaging | Docker Compose with Caddy on the control VPS. Runs from source with `pnpm` until Phase 4 | Simple install, automatic HTTPS and rollback |
+| Tests | Vitest, Playwright, real VPS servers | Containers cannot prove systemd, kernel or reboot behaviour |
 
-> **Kernel check:** MongoDB warns that Linux kernels 6.19 to 7.0.13 can crash it, and that some releases exit at startup on Ubuntu's `7.0.0-XX-generic` kernels. Preflight must block these combinations. This is one reason to start with Ubuntu 24.04. [S10]
+> **Kernel check:** MongoDB warns that Linux kernels 6.19 to 7.0.13 can crash it, and that some releases exit at startup on Ubuntu's `7.0.0-XX-generic` kernels. Preflight must block these combinations. **Ubuntu 24.04 is affected too:** on 2026-12-16 its normal AWS kernel and its optional HWE kernel were both 7.0.0, while the standard and `linux-aws-lts-24.04` kernels stayed on 6.8. Database servers must stay on 6.8, and dbpilot must also check the kernel that will start after the next reboot. [S10][S18]
 
 **SQLite rules**
 
@@ -611,7 +611,7 @@ flowchart LR
 
 | Phase | Build | Gate |
 |---|---|---|
-| **0 Foundation** | Repository, CI, VM test lab, sign-in and roles, operation engine, SSH, preflight | Wrong host key is refused. The worker can be killed at any step and resumes safely |
+| **0 Foundation** | Repository, CI, VPS test servers, sign-in and roles, operation engine, SSH, preflight | Wrong host key is refused. The worker can be killed at any step and resumes safely |
 | **1 Single node** | Node helper, PSMDB install, TLS, firewall, users, DNS, basic metrics | A test app connects from an allowed IP and is blocked from any other |
 | **2 Backup and PITR** | S3 storage, schedules, oplog archiving, restore to new cluster, controller backup | Data is restored to a chosen second with the original servers **and** controller gone |
 | **3 High availability** | 3-node clusters, one-to-three growth, member replacement, switchover, guided recovery | 100 forced failovers pass with no loss of majority-acknowledged writes |
@@ -625,18 +625,20 @@ Backups come **before** high availability on purpose. Replication copies an acci
 
 1. Approve or change decisions D1 to D11.
 2. Answer the open decisions in section 14.
-3. Run a short trial by hand on three VMs: PSMDB 8.0, PBM and RustFS, with a restore to a chosen second. It tests the riskiest assumption before any product code is written.
-4. Start Phase 0.
+3. Run [Part A of the testing guide](./docs/05-human-testing-guide.md) by hand on one VPS: PSMDB 8.0, PBM and R2, with a restore to a chosen second. It tests the riskiest assumption before any product code is written.
+4. Start Phase 0 with the [Phase 0A build plan](./docs/plans/2026-12-16-phase-0a-foundation.md).
 
 ---
 
 ## 12. Test strategy
 
+Manual tests run on real VPS servers: 1 for a single node, 2 for restore, 3 for failover, and 4 for restore beside a 3-node cluster. These counts do not include the control server, which is always its own VPS. Steps are in the [human testing guide](./docs/05-human-testing-guide.md).
+
 | Level | What it proves |
 |---|---|
 | Unit | Planning, quorum rules, permissions, input validation and redaction |
-| Integration | A real SQLite file, plus `mongod`, PBM and RustFS in containers |
-| VM | Install, systemd, firewall, reboot, disk full and upgrades on real Ubuntu |
+| Integration | A real SQLite file and an in-process SSH server. MongoDB and PBM are tested on VPS servers |
+| VPS | Install, systemd, firewall, reboot, disk full and upgrades on real Ubuntu |
 | Failure | Primary killed, network split, clock drift, S3 outage, controller killed mid-step |
 | Recovery | PITR marker test on every release, and full disaster rehearsal before each major release |
 | Security | Role checks on every route, secret leak tests, helper input fuzzing |
@@ -699,5 +701,6 @@ Checked on 2026-12-16. Recheck version and price facts before each release.
 | S15 | [Node.js release schedule](https://nodejs.org/en/blog/announcements/evolving-the-nodejs-release-schedule) |
 | S16 | [RustFS 1.0 announcement](https://rustfs.com/blog/announcing-rustfs-1-0-0-ga/) (vendor claim) |
 | S17 | [MinIO community edition archived](https://stormdevelopments.ca/blog/minio-s-community-edition-is-archived-what-still-runs-in-2026/) (third party, read through a search summary) |
+| S18 | [Ubuntu 24.04 package index](http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/) (kernel package versions) |
 
-**Project references:** [`docs/`](./docs/) holds replica set procedures for deploy, expand, replace, remove, arbiter and multi-region. `idea-mvp/` holds the earlier Databasify and `db-house` analysis. It is git-ignored, so it exists only on machines that have a copy.
+**Project references:** [`docs/`](./docs/README.md) holds the implementation, setup, testing and production guides. [`docs/mongodb/`](./docs/mongodb/README.md) holds replica set procedures for deploy, expand, replace, remove, arbiter and multi-region. `idea-mvp/` holds the earlier Databasify and `db-house` analysis. It is git-ignored, so it exists only on machines that have a copy.
