@@ -47,6 +47,8 @@ Detailed plan for 0A: [Phase 0A build plan](./plans/2026-12-16-phase-0a-foundati
 
 Detailed plan for 0B: [Phase 0B build plan](./plans/2026-12-16-phase-0b-api-and-access.md).
 
+Detailed plan for 0C: [Phase 0C build plan](./plans/2026-12-16-phase-0c-web-console.md).
+
 **Gate:** wrong host key refused, and the worker can be killed at any step and resumes safely.
 
 ## Phase 1: Single node · needs 1 VPS
