@@ -7,7 +7,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "dbpilot": "node apps/cli/src/main.ts"
+    "dbpilot": "node apps/cli/src/main.ts",
+    "start": "node apps/api/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

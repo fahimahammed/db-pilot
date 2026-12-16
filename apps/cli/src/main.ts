@@ -1,10 +1,16 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openSsh, scanHostKey } from '@dbpilot/ssh';
-import { openDatabase, ServerStore } from '@dbpilot/store';
+import { KeyRing, openDatabase, pathsFrom, ServerStore } from '@dbpilot/store';
 import { Command } from 'commander';
-import { type AddInput, type CliDeps, serverAdd, serverCheck, serverList } from './commands.ts';
+import {
+  type AddInput,
+  type CliDeps,
+  keyRecover,
+  serverAdd,
+  serverCheck,
+  serverList,
+  userReset,
+} from './commands.ts';
 
 /** Resolves to '' when the input ends without an answer. */
 function ask(question: string): Promise<string> {
@@ -19,11 +25,21 @@ function ask(question: string): Promise<string> {
 }
 
 async function withDeps(command: (deps: CliDeps) => number | Promise<number>): Promise<void> {
-  const db = openDatabase(process.env['DBPILOT_DATA_DIR'] || join(homedir(), '.dbpilot'));
+  const { dataDir, masterKeyFile } = pathsFrom(process.env);
+  const db = openDatabase(dataDir);
   try {
     const print = (line: string) => console.log(line);
     const servers = new ServerStore(db);
-    process.exitCode = await command({ servers, scanHostKey, openSsh, ask, print });
+    process.exitCode = await command({
+      db,
+      masterKeyFile,
+      servers,
+      keys: () => KeyRing.open(db, masterKeyFile),
+      scanHostKey,
+      openSsh,
+      ask,
+      print,
+    });
   } finally {
     db.close();
   }
@@ -51,6 +67,20 @@ server
   .command('check <name>')
   .description('Check whether a server is ready for MongoDB')
   .action((name: string) => withDeps((deps) => serverCheck(deps, name)));
+
+program
+  .command('user')
+  .description('Help users who cannot sign in')
+  .command('reset <email>')
+  .description('Remove the password, 2FA and tokens of a user, and print an invite code')
+  .action((email: string) => withDeps((deps) => userReset(deps, email)));
+
+program
+  .command('key')
+  .description('Encryption keys')
+  .command('recover')
+  .description('Make a new master key with the recovery key')
+  .action(() => withDeps(keyRecover));
 
 try {
   await program.parseAsync();

@@ -1,3 +1,4 @@
+import { ConflictError, NotFoundError } from '@dbpilot/core';
 import BetterSqlite3 from 'better-sqlite3';
 import type { Database } from './database.ts';
 
@@ -34,7 +35,7 @@ export class ServerStore {
         .run({ ...s, createdAt: new Date().toISOString() });
     } catch (cause) {
       if (cause instanceof BetterSqlite3.SqliteError && cause.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-        throw new Error(`A server named ${s.name} already exists`, { cause });
+        throw new ConflictError(`A server named ${s.name} already exists`, { cause });
       }
       throw cause;
     }
@@ -46,7 +47,7 @@ export class ServerStore {
 
   getByName(name: string): ServerRecord {
     const row = this.#db.prepare(`${SELECT} WHERE name = ?`).get(name) as ServerRecord | undefined;
-    if (!row) throw new Error(`Server ${name} not found`);
+    if (!row) throw new NotFoundError(`Server ${name} not found`);
     return row;
   }
 }

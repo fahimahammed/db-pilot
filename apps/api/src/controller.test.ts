@@ -1,0 +1,90 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AccessStore, openDatabase, SqliteOperationStore } from '@dbpilot/store';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { type Controller, type ControllerOptions, startController } from './controller.ts';
+
+let dir: string;
+let printed: string[];
+let running: Controller[];
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'dbpilot-'));
+  printed = [];
+  running = [];
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const c of running) await c.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+const start = async (change: Partial<ControllerOptions> = {}) => {
+  const controller = await startController({
+    dataDir: join(dir, 'state'), masterKeyFile: join(dir, 'state', 'master.key'), port: 0,
+    secureCookies: false, logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
+    ...change,
+  });
+  running.push(controller);
+  return controller;
+};
+const health = async (c: Controller) => (await fetch(`${c.url}/api/health`)).status;
+
+test('listens only on this computer', async () => {
+  const controller = await start();
+  expect(controller.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  expect(await health(controller)).toBe(200);
+});
+
+test('a second controller names the first one and leaves it alone', async () => {
+  const first = await start();
+  await expect(start()).rejects.toThrow(new RegExp(`another controller.*pid ${process.pid}`, 'i'));
+  expect(await health(first)).toBe(200);
+  const db = openDatabase(join(dir, 'state'));
+  expect(new SqliteOperationStore(db).leaseHolder(Date.now())).toContain(`pid ${process.pid}`);
+  db.close();
+});
+
+test('a stopped controller lets the next one start at once', async () => {
+  await (await start()).stop();
+  expect(await health(await start())).toBe(200);
+});
+
+test('a failed start does not keep the lease', async () => {
+  const first = await start();
+  const port = Number(new URL(first.url).port);
+  const other = { dataDir: join(dir, 'other'), masterKeyFile: join(dir, 'other', 'master.key') };
+  await expect(start({ ...other, port })).rejects.toThrow(/EADDRINUSE/);
+  expect(await health(await start(other))).toBe(200);
+});
+
+test('the setup code is shown only until an owner exists, and it works', async () => {
+  const first = await start();
+  const code = /Setup code: (\S+)/.exec(printed.join('\n'))?.[1];
+  const response = await fetch(`${first.url}/api/setup`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setupCode: code, email: 'o@example.com', password: 'correct horse battery' }),
+  });
+  expect(response.status).toBe(200);
+  await first.stop();
+  printed.length = 0;
+  await start();
+  expect(printed.join('\n')).not.toContain('Setup code');
+  const db = openDatabase(join(dir, 'state'));
+  expect(new AccessStore(db).hasUsers()).toBe(true);
+  db.close();
+});
+
+test('the lease is renewed, and losing it is reported', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  const onLeaseLost = vi.fn();
+  await start({ onLeaseLost });
+  const db = openDatabase(join(dir, 'state'));
+  const store = new SqliteOperationStore(db);
+  vi.advanceTimersByTime(60_000);
+  expect(store.leaseHolder(Date.now())).toBeDefined();
+  expect(onLeaseLost).not.toHaveBeenCalled();
+  db.exec("UPDATE controller_lease SET owner = 'someone else'");
+  vi.advanceTimersByTime(30_000);
+  expect(onLeaseLost).toHaveBeenCalledTimes(1);
+  db.close();
+});

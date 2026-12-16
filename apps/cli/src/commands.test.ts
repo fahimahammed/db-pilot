@@ -2,9 +2,9 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
-import { type Database, openDatabase, ServerStore } from '@dbpilot/store';
+import { AccessStore, AuditStore, type Database, KeyRing, openDatabase, sealServerKey, ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type CliDeps, serverAdd, serverCheck, serverList } from './commands.ts';
+import { type CliDeps, keyRecover, serverAdd, serverCheck, serverList, userReset } from './commands.ts';
 
 const KEY = 'PRIVATE-KEY-CONTENT-123';
 const OUTPUT: Record<string, string> = {
@@ -44,6 +44,9 @@ beforeEach(() => {
   };
   deps = {
     servers: new ServerStore(db),
+    db,
+    masterKeyFile: join(dir, 'master.key'),
+    keys: () => KeyRing.open(db, join(dir, 'master.key')),
     scanHostKey: async () => { calls.push('scan'); return 'SHA256:abc'; },
     openSsh: async (target, expected) => {
       calls.push(`login ${target.username}@${target.host}:${target.port} ${expected}`);
@@ -194,4 +197,44 @@ test('text from a server cannot control the terminal', async () => {
   expect(output).toHaveLength(1);
   expect(printed()).not.toMatch(/[\p{Cc}\p{Cf}]/u);
   expect(printed().length).toBeLessThan(1100);
+});
+
+test('check works for a server that was added through the API', async () => {
+  const keySealed = sealServerKey(deps.keys(), 'id1', KEY);
+  deps.servers.add({
+    id: 'id1', name: 'db9', host: '10.0.0.9', port: 22, username: 'dbpilot',
+    keyPath: null, keySealed, hostKey: 'SHA256:abc',
+  });
+  expect(await serverCheck(deps, 'db9')).toBe(0);
+});
+
+test('user reset gives a new invite and removes the old access', () => {
+  const access = new AccessStore(db);
+  const owner = access.createFirstOwner({ email: 'o@example.com', passwordHash: 'h' });
+  const session = access.createSession(owner.id, 'full', Date.now(), 60_000);
+  expect(userReset(deps, 'O@example.com')).toBe(0);
+  const code = /Invite code: (\S+)/.exec(printed())?.[1] ?? '';
+  expect(access.findSession(session, Date.now())).toBeUndefined();
+  expect(access.useInvite(code, Date.now())).toBe(owner.id);
+  expect(new AuditStore(db).list({ limit: 1 })[0]).toMatchObject({
+    actor: 'local command', action: 'user.reset', target: 'o@example.com', result: 'ok',
+  });
+});
+
+test('user reset explains an unknown email', () => {
+  expect(userReset(deps, 'x@example.com')).toBe(1);
+  expect(printed()).toMatch(/x@example\.com/);
+});
+
+test('key recover asks for the recovery key and makes a new master key', async () => {
+  const keys = deps.keys();
+  const sealed = keys.seal('a', 'x');
+  const recoveryKey = keys.createRecoveryKey();
+  rmSync(deps.masterKeyFile);
+  deps.ask = async () => 'wrong';
+  expect(await keyRecover(deps)).toBe(1);
+  deps.ask = async () => recoveryKey;
+  expect(await keyRecover(deps)).toBe(0);
+  expect(deps.keys().unseal(sealed, 'x')).toBe('a');
+  expect(printed()).not.toContain(recoveryKey);
 });

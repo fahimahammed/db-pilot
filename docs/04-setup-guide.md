@@ -151,6 +151,33 @@ cd ~/dbpilot && git pull --ff-only && pnpm install --frozen-lockfile && pnpm tes
 
 State is stored in `~/.dbpilot` on the control VPS. Change this with `DBPILOT_DATA_DIR`. Keep it on the VPS's own disk, never on network storage.
 
+### Start the controller
+
+*Works now, API only. The web console arrives in slice 0C. Tested on a Mac, not yet on a real VPS.*
+
+```bash
+pnpm start
+```
+
+The first start prints a **setup code**. Only someone who can read it can create the first owner, so do not share it. The API listens on `127.0.0.1:3000` only. Only one controller can run at a time. After a crash, wait 30 seconds before you start it again.
+
+| Setting | Default | Use |
+|---|---|---|
+| `DBPILOT_DATA_DIR` | `~/.dbpilot` | Folder for the database |
+| `DBPILOT_MASTER_KEY_FILE` | `master.key` in that folder | Key that decrypts stored secrets. Never keep it together with a database backup |
+| `DBPILOT_PORT` | `3000` | Port on `127.0.0.1` |
+| `DBPILOT_PUBLIC_URL` | empty | Set your `https://` address once HTTPS is in front. Cookies then need HTTPS |
+| `DBPILOT_LOG_LEVEL` | `info` | `warn` gives fewer lines |
+
+Everyone needs 2FA. Help for lockouts, on the control VPS:
+
+| Problem | Command |
+|---|---|
+| Lost password, authenticator and backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
+| Lost `master.key` | `pnpm dbpilot key recover` asks for the recovery key |
+
+Create the recovery key right after setup with `POST /api/recovery-key`, and store it offline. **Without `master.key` and without a recovery key, stored secrets are lost.**
+
 ### Open the console from your PC
 
 *Target: slice 0C.* Until Phase 4 adds HTTPS, the console listens only on the VPS itself. Reach it through an SSH tunnel:

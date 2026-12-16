@@ -27,6 +27,10 @@ const ALLOWED: Record<string, string> = {
   'DELETE /api/tokens/:id': 'v o O',
   'GET /api/audit': 'o O to tO',
   'POST /api/recovery-key': 'O',
+  'GET /api/servers': 'v o O tv to tO',
+  'POST /api/servers': 'O tO',
+  'POST /api/servers/scan': 'O tO',
+  'POST /api/servers/:name/check': 'o O to tO',
   'GET /api/openapi.json': 'v o O tv to tO',
 };
 const ACTORS = ['-', 'p', 'v', 'o', 'O', 'tv', 'to', 'tO'];

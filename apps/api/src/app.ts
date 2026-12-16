@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { accessHook, ANY_ROLE } from './access.ts';
 import { HttpError } from './http-error.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
 
 export interface AppDeps {
@@ -127,6 +128,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   );
   sessionRoutes(app, routeDeps);
   adminRoutes(app, routeDeps);
+  serverRoutes(app, routeDeps);
   deps.extraRoutes?.(app);
 
   await app.ready();
