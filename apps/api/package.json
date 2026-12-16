@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@dbpilot/cluster": "workspace:*",
     "@dbpilot/core": "workspace:*",
     "@dbpilot/ssh": "workspace:*",
     "@dbpilot/store": "workspace:*",

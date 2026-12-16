@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { resolve4 } from 'node:dns/promises';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { connectMongo } from '@dbpilot/cluster';
 import { openSsh, scanHostKey } from '@dbpilot/ssh';
 import { AccessStore, KeyRing, openDatabase, type Paths, SqliteOperationStore } from '@dbpilot/store';
 import { type AppDeps, buildApp } from './app.ts';
@@ -16,6 +20,10 @@ export interface ControllerOptions extends Paths {
   publicUrl: URL | null;
   /** Folder of the built console. */
   webDir: string;
+  /** Folder of the built helpers for database servers. */
+  helperDir: string;
+  /** For tests. */
+  cluster?: Partial<AppDeps['cluster']>;
   logger: AppDeps['logger'];
   print(line: string): void;
   /** Another controller may be running now. Stop at once. */
@@ -27,7 +35,7 @@ export interface Controller {
 }
 
 export async function startController(options: ControllerOptions): Promise<Controller> {
-  const { dataDir, masterKeyFile, port, publicUrl, webDir, logger, print, onLeaseLost } = options;
+  const { dataDir, masterKeyFile, port, publicUrl, webDir, helperDir, logger, print, onLeaseLost } = options;
   const db = openDatabase(dataDir);
   const store = new SqliteOperationStore(db);
   // The random part keeps two processes apart, even when they have the same pid in two containers.
@@ -44,6 +52,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const keys = KeyRing.open(db, masterKeyFile);
     const setupCode = new AccessStore(db).hasUsers() ? null : randomBytes(16).toString('hex');
     const web = loadWebFiles(webDir);
+    const importsDir = join(dataDir, 'imports');
+    mkdirSync(importsDir, { recursive: true, mode: 0o700 });
     const app = await buildApp({
       db,
       keys,
@@ -53,6 +63,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
       now: Date.now,
       logger,
       ssh: { scanHostKey, openSsh },
+      cluster: {
+        connectMongo, importsDir, fetch, resolve: resolve4,
+        helperFile: (arch) => {
+          const file = join(helperDir, `dbpilot-helper-linux-${arch}`);
+          return existsSync(file) ? readFileSync(file) : undefined;
+        },
+        ...options.cluster,
+      },
     });
 
     const url = await app.listen({ host: '127.0.0.1', port });
@@ -61,6 +79,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clearInterval(timer);
       onLeaseLost();
     }, RENEW_MS);
+    app.worker.start();
+    app.monitor.start();
 
     print(`dbpilot is running at ${url}`);
     if (!web) print('The web console is not built, so only the API works. Build it with: pnpm build');
@@ -73,9 +93,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const stop = async (): Promise<void> => {
       // The lease is renewed until the last request is done.
       const closed = app.close();
+      // Operations stop where they are. The next start checks the servers and continues.
+      const workDone = Promise.all([app.worker.stop(), app.monitor.stop()]);
       const giveUp = new AbortController();
       await Promise.race([
-        Promise.all([closed, app.handlersDone()]),
+        Promise.all([closed, workDone, app.handlersDone()]),
         sleep(STOP_MS, undefined, { signal: giveUp.signal }).catch(() => {}),
       ]);
       giveUp.abort();

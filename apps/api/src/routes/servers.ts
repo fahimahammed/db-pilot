@@ -11,7 +11,7 @@ import {
   safeText,
   SERVER_NAME,
 } from '@dbpilot/core';
-import { readServerKey, sealServerKey, ServerStore } from '@dbpilot/store';
+import { ClusterStore, readServerKey, sealServerKey, ServerStore } from '@dbpilot/store';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { actorOf, ANY_ROLE } from '../access.ts';
@@ -23,6 +23,8 @@ const Port = z.int().min(1).max(65535).default(22);
 const ServerView = z.object({
   id: z.string(), name: z.string(), host: z.string(), port: z.number(),
   username: z.string(), hostKey: z.string(),
+  /** The database whose data is on this server. A deleted database keeps its data there. */
+  usedBy: z.string().nullable(),
 });
 const FindingView = z.object({
   code: z.string(), level: z.enum(['block', 'warn']), message: z.string(),
@@ -32,6 +34,7 @@ const FindingView = z.object({
 export function serverRoutes(app: App, deps: RouteDeps): void {
   const { audit, change, keys, ssh } = deps;
   const servers = new ServerStore(deps.db);
+  const clusters = new ClusterStore(deps.db);
 
   /** Runs SSH work. A failure is recorded and explained without secrets. */
   const connecting = async <T>(
@@ -64,7 +67,9 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
       config: { access: ANY_ROLE },
       schema: { response: { 200: z.object({ servers: z.array(ServerView) }) } },
     },
-    async () => ({ servers: servers.list() }),
+    async () => ({
+      servers: servers.list().map((s) => ({ ...s, usedBy: clusters.clusterOnServer(s.id)?.name ?? null })),
+    }),
   );
 
   app.post(
@@ -140,7 +145,9 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
           session.close();
         }
       });
-      const findings = evaluatePreflight(facts);
+      // dbpilot itself installed MongoDB and took full sudo away on a server that it uses.
+      const used = clusters.clusterOnServer(server.id) !== undefined;
+      const findings = evaluatePreflight(facts).filter((f) => !used || !['mongodb', 'sudo'].includes(f.code));
       return change(req, event, () => ({
         ready: !findings.some((f) => f.level === 'block'),
         findings,

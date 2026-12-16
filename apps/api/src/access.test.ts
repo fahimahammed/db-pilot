@@ -34,6 +34,25 @@ const ALLOWED: Record<string, string> = {
   'POST /api/servers': 'O tO',
   'POST /api/servers/scan': 'O tO',
   'POST /api/servers/:name/check': 'o O to tO',
+  'GET /api/clusters': 'v o O tv to tO',
+  'POST /api/clusters': 'o O to tO',
+  'GET /api/clusters/:name': 'v o O tv to tO',
+  'DELETE /api/clusters/:name': 'O tO',
+  'GET /api/clusters/:name/ca.pem': 'v o O tv to tO',
+  'POST /api/clusters/:name/users': 'o O to tO',
+  'POST /api/clusters/:name/users/:username/password': 'o O to tO',
+  'DELETE /api/clusters/:name/users/:username': 'o O to tO',
+  'POST /api/clusters/:name/access': 'o O to tO',
+  'DELETE /api/clusters/:name/access/:id': 'o O to tO',
+  'POST /api/clusters/:name/connections': 'o O to tO',
+  'POST /api/clusters/:name/certificate': 'o O to tO',
+  'POST /api/clusters/:name/firewall-test': 'o O to tO',
+  'POST /api/clusters/:name/dns': 'o O to tO',
+  'POST /api/clusters/:name/imports': 'o O to tO',
+  'GET /api/imports': 'o O to tO',
+  'GET /api/dns': 'v o O tv to tO',
+  'POST /api/dns': 'O tO',
+  'POST /api/operations/:id/resume': 'o O to tO',
   'GET /api/openapi.json': 'v o O tv to tO',
 };
 const ACTORS = ['-', 'p', 'v', 'o', 'O', 'tv', 'to', 'tO'];
@@ -61,7 +80,7 @@ test.each(cases)('%s as %s: %s', async (route, actor, allowed) => {
   const token = actor.startsWith('t') ? user.token : undefined;
   const before = t.audit.list({ limit: 1 })[0]?.id ?? 0;
   const [method = '', url = ''] = route.split(' ');
-  const response = await t.call(method as 'GET', url.replace(/:\w+/, 'nope'), { cookie, token });
+  const response = await t.call(method as 'GET', url.replaceAll(/:\w+/g, 'nope'), { cookie, token });
   // The bodies are empty on purpose. Anything other than 401 and 403 means: let through.
   if (allowed) expect([401, 403]).not.toContain(response.status);
   else expect(response.status).toBe(actor === '-' || (actor === 'p') ? 401 : 403);

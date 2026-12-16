@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Role } from '@dbpilot/core';
@@ -16,6 +16,7 @@ export async function testApp(changes: Partial<AppDeps> = {}) {
   const dataDir = join(dir, 'state');
   const db = openDatabase(dataDir);
   const keys = KeyRing.open(db, join(dir, 'master.key'));
+  mkdirSync(join(dir, 'imports'));
   const clock = { now: 1_800_000_000_000 };
   const logs: string[] = [];
   const app = await buildApp({
@@ -29,6 +30,13 @@ export async function testApp(changes: Partial<AppDeps> = {}) {
     ssh: {
       scanHostKey: async () => { throw new Error('not expected'); },
       openSsh: async () => { throw new Error('not expected'); },
+    },
+    cluster: {
+      connectMongo: async () => { throw new Error('not expected'); },
+      helperFile: () => undefined,
+      importsDir: join(dir, 'imports'),
+      resolve: async () => { throw new Error('not expected'); },
+      fetch: async () => { throw new Error('not expected'); },
     },
     ...changes,
   });
@@ -79,6 +87,7 @@ export async function testApp(changes: Partial<AppDeps> = {}) {
   };
 
   const close = async () => {
+    await app.worker.stop();
     await app.close();
     db.close();
     rmSync(dir, { recursive: true, force: true });

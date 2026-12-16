@@ -141,8 +141,7 @@ export class Monitor {
     const planned = this.#deps.db
       .transaction(() => {
         if (this.#worker.isBusy(cluster.id)) return false;
-        const params = prepare();
-        planOperation(this.#deps, cluster.id, type, ACTOR, { params });
+        planOperation(this.#deps, cluster.id, type, ACTOR, () => ({ params: prepare() }));
         new AuditStore(this.#deps.db).record({ actor: ACTOR, action: `cluster.${type}`, target: cluster.name, result: 'ok' });
         return true;
       })

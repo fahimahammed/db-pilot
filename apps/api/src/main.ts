@@ -33,6 +33,7 @@ try {
     ...pathsFrom(env),
     port: portFrom(env['DBPILOT_PORT']),
     webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
+    helperDir: fileURLToPath(new URL('../../../helper/dist', import.meta.url)),
     publicUrl: publicUrlFrom(env['DBPILOT_PUBLIC_URL']),
     logger: { level: env['DBPILOT_LOG_LEVEL'] || 'info' },
     print: (line) => console.log(line),

@@ -181,6 +181,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@dbpilot/cluster':
+        specifier: workspace:*
+        version: link:../../packages/cluster
       '@dbpilot/core':
         specifier: workspace:*
         version: link:../../packages/core

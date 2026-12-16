@@ -30,13 +30,15 @@ export function planOperation(
   clusterId: string,
   type: OperationType,
   requestedBy: string,
-  { params = {}, secret }: StartInput = {},
+  /** Saves the wanted state. It runs only when nothing else is unfinished. */
+  prepare: () => StartInput | undefined = () => undefined,
 ): string {
   const store = new SqliteOperationStore(deps.db);
   const busy = store.unfinished(clusterId);
   if (busy) {
     throw new ConflictError(`Another operation (${busy.type}) is not finished yet. Open it under Operations`);
   }
+  const { params = {}, secret } = prepare() ?? {};
   const id = randomUUID();
   const secretSealed = secret === undefined ? null : deps.keys.seal(secret, secretContext.operation(id));
   store.create({ id, clusterId, type, requestedBy, stepKeys: STEP_KEYS[type] }, { params, secretSealed });
@@ -96,8 +98,17 @@ export class Worker {
     this.#asked.add(id);
   }
 
+  /** Waits to start, runs, or needs a decision. */
+  unfinished(clusterId: string) {
+    return this.#store.unfinished(clusterId);
+  }
+
+  latest(clusterId: string) {
+    return this.#store.latest(clusterId);
+  }
+
   isBusy(clusterId: string): boolean {
-    return this.#store.unfinished(clusterId) !== undefined;
+    return this.unfinished(clusterId) !== undefined;
   }
 
   wake(): void {

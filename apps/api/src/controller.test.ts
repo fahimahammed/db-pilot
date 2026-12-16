@@ -22,7 +22,7 @@ afterEach(async () => {
 const start = async (change: Partial<ControllerOptions> = {}) => {
   const controller = await startController({
     dataDir: join(dir, 'state'), masterKeyFile: join(dir, 'state', 'master.key'), port: 0,
-    publicUrl: null, webDir: join(dir, 'web'), logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
+    publicUrl: null, webDir: join(dir, 'web'), helperDir: join(dir, 'helper'), logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
     ...change,
   });
   running.push(controller);

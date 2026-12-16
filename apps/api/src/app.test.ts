@@ -13,6 +13,9 @@ test('a route without an access rule cannot be added', async () => {
   const app = buildApp({
     db: t.db, keys: t.keys, setupCode: null, publicUrl: null, web: null, now: Date.now, logger: false,
     ssh: { scanHostKey: async () => '', openSsh: async () => { throw new Error(); } },
+    cluster: {
+      connectMongo: async () => { throw new Error(); }, helperFile: () => undefined, importsDir: '', resolve: async () => [], fetch,
+    },
     extraRoutes: (a) => { a.get('/api/forgotten', async () => 'x'); },
   });
   await expect(app).rejects.toThrow(/\/api\/forgotten.*access/);

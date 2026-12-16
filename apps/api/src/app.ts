@@ -14,7 +14,10 @@ import {
 import { z } from 'zod';
 import { ANY_ROLE, authorizer, refuseOtherSites } from './access.ts';
 import { HttpError } from './http-error.ts';
+import type { ClusterDeps } from '@dbpilot/cluster';
+import { Monitor, Worker } from '@dbpilot/cluster';
 import { adminRoutes } from './routes/admin.ts';
+import { clusterRoutes } from './routes/clusters.ts';
 import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
@@ -35,6 +38,8 @@ export interface AppDeps {
     scanHostKey(t: { host: string; port: number }): Promise<string>;
     openSsh(t: SshTarget, expectedFingerprint: string): Promise<RemoteSession>;
   };
+  /** What operations on database servers need, beside the things above. */
+  cluster: Pick<ClusterDeps, 'connectMongo' | 'helperFile' | 'importsDir' | 'resolve' | 'fetch' | 'wait'>;
   /** For tests of the rules that apply to every route. */
   extraRoutes?: (app: App) => void;
   onRoute?: (method: string, url: string) => void;
@@ -59,6 +64,9 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** Resolves when no route is working any more, also for clients that are gone. */
     handlersDone(): Promise<unknown>;
+    /** Runs operations. Start it only while holding the controller lease. */
+    worker: Worker;
+    monitor: Monitor;
   }
 }
 
@@ -130,6 +138,15 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (stopping) reply.header('connection', 'close');
   });
 
+  const clusterDeps: ClusterDeps = {
+    ...deps.cluster, db, keys: deps.keys, now, openSsh: deps.ssh.openSsh,
+    log: (message, error) => app.log.warn({ err: error }, message),
+  };
+  const worker = new Worker(clusterDeps);
+  const monitor = new Monitor(clusterDeps, worker);
+  app.decorate('worker', worker);
+  app.decorate('monitor', monitor);
+
   const { web } = deps;
   app.setNotFoundHandler((req, reply) => {
     if (web && isPage(req)) return reply.type('text/html; charset=utf-8').send(web.page);
@@ -184,6 +201,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   adminRoutes(app, routeDeps);
   serverRoutes(app, routeDeps);
   operationRoutes(app, routeDeps);
+  clusterRoutes(app, routeDeps, { deps: clusterDeps, worker, monitor });
   if (web) assetRoutes(app, web);
   deps.extraRoutes?.(app);
 

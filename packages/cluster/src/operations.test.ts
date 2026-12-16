@@ -91,7 +91,7 @@ const create = async () => {
   return id;
 };
 const start = (id: string, type: OperationType, params = {}, secret?: string) =>
-  work(planOperation(deps, id, type, 'me', { params, ...(secret !== undefined && { secret }) }));
+  work(planOperation(deps, id, type, 'me', () => ({ params, ...(secret !== undefined && { secret }) })));
 const addRule = (clusterId: string, value: string, resolved = [value], domain = false) =>
   clusters.addRule({ id: value, clusterId, purpose: 'database', value, note: '', resolved, resolvedAt: domain ? 'x' : null });
 
