@@ -57,6 +57,7 @@ test('a fingerprint that does not match saves nothing', async ({ page, control, 
   await fillDetails(page, ssh);
   await button(page, 'It does not match').click();
   await expect(page.getByRole('alert')).toContainText('Nothing was saved');
+  await expect(page.getByText('Nothing was saved')).toBeFocused();
   expect(control.servers.list()).toEqual([]);
   expect(ssh.logins()).toBe(0);
 });
@@ -67,6 +68,7 @@ test('after a change of address the fingerprint is read again', async ({ page, c
   const first = await page.getByTestId('fingerprint').textContent();
   await button(page, 'Back').click();
   await expect(page.getByTestId('fingerprint')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Server details' })).toBeFocused();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('db1');
   await ssh.replace();
   await button(page, 'Show fingerprint').click();
@@ -82,10 +84,11 @@ test('an edit while the server is asked does not move the fingerprint to another
   });
   await fillDetails(page, ssh);
   const host = page.getByLabel('IP address or host name');
-  await host.fill('10.9.9.9');
-  await expect(host).toBeFocused();
+  await expect(host).not.toBeEditable();
+  await host.focus();
+  await page.keyboard.type('9');
   await expect(compare(page)).toBeVisible();
-  await expect(page.getByText(`127.0.0.1, port ${ssh.port}`)).toBeVisible();
+  await expect(page.getByText(`db1, dbpilot@127.0.0.1, port ${ssh.port}`)).toBeVisible();
   await button(page, 'It matches, add server').click();
   await expect(page.getByRole('heading', { level: 2, name: 'db1' })).toBeVisible();
   expect(control.servers.getByName('db1').host).toBe('127.0.0.1');
@@ -172,4 +175,32 @@ test('the whole form works with the keyboard', async ({ page, control, ssh }) =>
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 2, name: 'db1' })).toBeVisible();
+});
+
+test('the page recovers by itself when the controller is back', async ({ page, control }) => {
+  await control.signIn(page, 'owner');
+  await page.goto(`${control.url}/operations`);
+  await expect(page.getByText('No operations yet')).toBeVisible();
+  await control.stop();
+  await page.getByRole('link', { name: 'Servers' }).click();
+  await expect(page.getByRole('alert').first()).toContainText('Cannot reach the controller');
+  await control.restart();
+  await expect(page.getByText('No servers yet')).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('someone who left the page is not pulled back', async ({ page, control, ssh }) => {
+  await openForm(page, control);
+  await fillDetails(page, ssh);
+  await expect(compare(page)).toBeVisible();
+  await page.route('**/api/servers', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST');
+  await button(page, 'It matches, add server').click();
+  await page.getByRole('link', { name: 'Operations' }).click();
+  await saved;
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('heading', { level: 1, name: 'Operations' })).toBeVisible();
 });

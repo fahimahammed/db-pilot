@@ -1,28 +1,50 @@
-import { useState } from 'react';
+import { Component, type ReactNode, useState } from 'react';
 import { request, type State } from './api.ts';
-import { queryClient, refreshState, useAppState, UserContext, useSubmit } from './data.tsx';
+import { forgetUser, refreshState, useAppState, UserContext, useSubmit } from './data.tsx';
+import { type OneTime, OneTimeContext, OneTimePage } from './one-time.tsx';
 import { Access } from './pages/Access.tsx';
 import { AddServer } from './pages/AddServer.tsx';
 import { OperationPage, Operations } from './pages/Operations.tsx';
 import { Servers } from './pages/Servers.tsx';
 import { Setup, SignIn } from './pages/SignIn.tsx';
-import { BackupCodes, Enroll, Verify } from './pages/TwoFactor.tsx';
+import { Enroll, Verify } from './pages/TwoFactor.tsx';
 import { Link, usePath } from './router.tsx';
 import { Button, ErrorNote, Loading, Note, Page } from './ui.tsx';
 
 export function App() {
-  const { data: state, error } = useAppState();
-  const [restart, setRestart] = useState(false);
-  // Kept here, so that they stay on the screen when the state changes to signed in.
-  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
+  // Asked for here, so that it stays up to date while a secret is shown.
+  const state = useAppState();
+  const [secret, setSecret] = useState<OneTime | null>(null);
+  if (secret) return <OneTimePage secret={secret} onStored={() => setSecret(null)} />;
+  return <OneTimeContext value={setSecret}><Main {...state} /></OneTimeContext>;
+}
 
-  if (backupCodes) {
-    const onStored = () => {
-      setBackupCodes(null);
-      void refreshState();
-    };
-    return <BackupCodes codes={backupCodes} onStored={onStored} />;
+/** Without this, an error while drawing leaves an empty screen. */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+
+  static getDerivedStateFromError() {
+    return { broken: true };
   }
+
+  override render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <main className="mx-auto max-w-md space-y-4 px-4 py-12">
+        <h1 className="text-2xl font-semibold">dbpilot</h1>
+        <ErrorNote>This page stopped working. It may be older than the controller. Nothing on your servers was changed by this.</ErrorNote>
+        <Button onClick={() => window.location.reload()}>Reload</Button>
+      </main>
+    );
+  }
+}
+
+function Main({ data: state, error }: ReturnType<typeof useAppState>) {
+  const [restart, setRestart] = useState(false);
+  // Stays true until a sign-out, so that an ended session can be explained.
+  const [wasSignedIn, setWasSignedIn] = useState(false);
+  if (state?.step === 'signed_in' && !wasSignedIn) setWasSignedIn(true);
+
   if (!state) {
     return (
       <main className="mx-auto max-w-md px-4 py-12">
@@ -33,10 +55,19 @@ export function App() {
   }
   if (state.step === 'setup') return <Setup />;
   if (state.step === 'signed_in' && state.user) {
-    return <Console key={state.user.email} user={state.user} hasRecoveryKey={state.hasRecoveryKey} offline={error} />;
+    const onSignOut = async () => {
+      await forgetUser();
+      setWasSignedIn(false);
+    };
+    return (
+      <Console key={state.user.email} user={state.user} hasRecoveryKey={state.hasRecoveryKey}
+        offline={error} onSignOut={onSignOut} />
+    );
   }
-  if (state.step === 'signed_out' || restart) return <SignIn onDone={() => setRestart(false)} />;
-  if (state.step === 'enroll_2fa') return <Enroll key={state.user?.email} onCodes={setBackupCodes} />;
+  if (state.step === 'signed_out' || restart) {
+    return <SignIn ended={wasSignedIn && !restart} onDone={() => setRestart(false)} />;
+  }
+  if (state.step === 'enroll_2fa') return <Enroll key={state.user?.email} />;
   return <Verify onRestart={() => setRestart(true)} />;
 }
 
@@ -44,15 +75,16 @@ interface ConsoleProps {
   user: NonNullable<State['user']>;
   hasRecoveryKey: boolean | null;
   offline: Error | null;
+  onSignOut(): Promise<void>;
 }
 
-function Console({ user, hasRecoveryKey, offline }: ConsoleProps) {
+function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
   const path = usePath();
   const isOwner = user.role === 'owner';
   const { busy, error, submit: signOut } = useSubmit(async () => {
     await request('DELETE', '/api/session');
-    await refreshState();
-    queryClient.removeQueries({ queryKey: ['read'] });
+    await onSignOut();
+    void refreshState();
   });
   const tabs = [['/servers', 'Servers'], ['/operations', 'Operations'], ...(isOwner ? [['/users', 'Users']] : [])] as const;
   const section = path === '/' ? '/servers' : path;

@@ -1,16 +1,9 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { request } from '../api.ts';
 import { refreshState, useSubmit } from '../data.tsx';
-import { Button, Card, ErrorNote, Field, Page } from '../ui.tsx';
+import { Button, ErrorNote, Field, Narrow, Note } from '../ui.tsx';
 
 const PASSWORD_HINT = 'At least 12 characters';
-
-export const Narrow = ({ title, children }: { title: string; children: ReactNode }) => (
-  <main className="mx-auto max-w-md px-4 py-12">
-    <p className="mb-6 font-semibold text-teal-800 dark:text-teal-300">dbpilot</p>
-    <Page title={title}><Card>{children}</Card></Page>
-  </main>
-);
 
 export function Setup() {
   const [setupCode, setSetupCode] = useState('');
@@ -35,14 +28,14 @@ export function Setup() {
   );
 }
 
-export function SignIn({ onDone }: { onDone(): void }) {
+export function SignIn({ ended, onDone }: { ended: boolean; onDone(): void }) {
   const [invited, setInvited] = useState(false);
   return invited
     ? <Invite onDone={onDone} onBack={() => setInvited(false)} />
-    : <Password onDone={onDone} onInvite={() => setInvited(true)} />;
+    : <Password ended={ended} onDone={onDone} onInvite={() => setInvited(true)} />;
 }
 
-function Password({ onDone, onInvite }: { onDone(): void; onInvite(): void }) {
+function Password({ ended, onDone, onInvite }: { ended: boolean; onDone(): void; onInvite(): void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const { busy, error, submit } = useSubmit(async () => {
@@ -52,6 +45,7 @@ function Password({ onDone, onInvite }: { onDone(): void; onInvite(): void }) {
   });
   return (
     <Narrow title="Sign in">
+      {ended && <Note tone="plain">Your session ended. Sign in again to continue.</Note>}
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="username" />
         <Field label="Password" type="password" value={password} onValue={setPassword} autoComplete="current-password" />

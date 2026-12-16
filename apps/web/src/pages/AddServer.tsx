@@ -1,8 +1,8 @@
-import { type ChangeEvent, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { request } from '../api.ts';
 import { refreshReads, useSubmit } from '../data.tsx';
 import { navigate } from '../router.tsx';
-import { Button, Card, CONTROL, ErrorNote, Field, Labeled, Page, useHeadingFocus } from '../ui.tsx';
+import { Button, Card, CONTROL, ErrorNote, Field, FocusNote, Labeled, Page, useHeadingFocus } from '../ui.tsx';
 
 interface Details {
   name: string;
@@ -32,33 +32,35 @@ function DetailsForm({ details, onChange, onScanned }: {
   onChange(details: Details): void;
   onScanned(hostKey: string): void;
 }) {
+  const heading = useHeadingFocus();
   const set = (key: keyof Details) => (value: string) => onChange({ ...details, [key]: value });
   const { busy, error, submit } = useSubmit(async () => {
     const { hostKey } = await request<{ hostKey: string }>('POST', '/api/servers/scan', {
       host: details.host, port: Number(details.port),
     });
-    // The fields may have been edited while waiting. The fingerprint belongs to what was sent.
+    // The fingerprint belongs to what was sent.
     onChange(details);
     onScanned(hostKey);
   });
   const readFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) set('privateKey')(await file.text());
+    if (file && !busy) set('privateKey')(await file.text());
   };
   return (
     <Card>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Server details</h2>
       <form className="space-y-4" onSubmit={submit}>
-        <Field label="Name" value={details.name} onValue={set('name')} autoComplete="off" maxLength={32}
+        <Field label="Name" readOnly={busy} value={details.name} onValue={set('name')} autoComplete="off" maxLength={32}
           pattern="[a-z][a-z0-9\-]*" title="Start with a letter, then use a-z, 0-9 and -"
           hint="Your own name for it, such as db1. Use a-z, 0-9 and -" />
-        <Field label="IP address or host name" value={details.host} onValue={set('host')} autoComplete="off"
+        <Field label="IP address or host name" readOnly={busy} value={details.host} onValue={set('host')} autoComplete="off"
           hint="As the control server reaches it. Prefer the private address" />
-        <Field label="SSH port" value={details.port} onValue={set('port')} type="number" min={1} max={65535} autoComplete="off" />
-        <Field label="Login user" value={details.username} onValue={set('username')} autoComplete="off" />
+        <Field label="SSH port" readOnly={busy} value={details.port} onValue={set('port')} type="number" min={1} max={65535} autoComplete="off" />
+        <Field label="Login user" readOnly={busy} value={details.username} onValue={set('username')} autoComplete="off" />
         <Labeled label="Private SSH key" hint="Sent to the controller and stored encrypted. It must have no passphrase.">
           {(ids) => (
             // Without spellCheck={false}, some browsers send the text to an online spelling service.
-            <textarea {...ids} required rows={5} autoComplete="off" spellCheck={false}
+            <textarea {...ids} required readOnly={busy} rows={5} autoComplete="off" spellCheck={false}
               className={`${CONTROL} font-mono text-xs`} value={details.privateKey}
               placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
               onChange={(event) => set('privateKey')(event.target.value)} />
@@ -77,15 +79,23 @@ function DetailsForm({ details, onChange, onScanned }: {
 function Compare({ details, hostKey, onBack }: { details: Details; hostKey: string; onBack(): void }) {
   const heading = useHeadingFocus();
   const [refused, setRefused] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const { busy, error, submit } = useSubmit(async () => {
     await request('POST', '/api/servers', { ...details, port: Number(details.port), hostKey });
     await refreshReads();
-    navigate('/servers');
+    // Someone who went to another page in the meantime stays there.
+    if (open.current) navigate('/servers');
   });
   return (
     <Card>
       <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Compare the fingerprint</h2>
-      <p className="break-words">{`${details.host}, port ${details.port}, answered with this fingerprint:`}</p>
+      <p className="break-words">{`${details.name}, ${details.username}@${details.host}, port ${details.port}, answered with this fingerprint:`}</p>
       <p data-testid="fingerprint" className="rounded-lg bg-slate-100 p-4 font-mono break-all dark:bg-slate-800">{hostKey}</p>
       <p>
         Open the server in your provider’s web console, not over SSH, and run this command. The two values must be
@@ -94,10 +104,12 @@ function Compare({ details, hostKey, onBack }: { details: Details; hostKey: stri
       <pre className="rounded-lg bg-slate-100 p-4 text-sm break-all whitespace-pre-wrap dark:bg-slate-800">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</pre>
       {refused
         ? (
-          <ErrorNote>
-            Nothing was saved, and dbpilot did not log in. Check the address. If it is right, someone may be between
-            you and the server.
-          </ErrorNote>
+          <div role="alert">
+            <FocusNote tone="error">
+              Nothing was saved, and dbpilot did not log in. Check the address. If it is right, someone may be between
+              you and the server.
+            </FocusNote>
+          </div>
         )
         : <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-wrap gap-3">

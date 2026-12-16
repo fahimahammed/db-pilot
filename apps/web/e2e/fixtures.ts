@@ -119,7 +119,7 @@ async function startSsh() {
 }
 export type Ssh = Awaited<ReturnType<typeof startSsh>>;
 
-export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: void }>({
+export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: void; expectedErrors: RegExp[] }>({
   control: async ({}, use) => {
     const dir = mkdtempSync(join(tmpdir(), 'dbpilot-e2e-'));
     const control = await startControl(dir);
@@ -132,8 +132,9 @@ export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: v
     await use(ssh);
     await ssh.close();
   },
+  expectedErrors: async ({}, use) => use([]),
   noBrowserErrors: [
-    async ({ page }, use) => {
+    async ({ page, expectedErrors }, use) => {
       const problems: string[] = [];
       page.on('pageerror', (error) => problems.push(error.message));
       page.on('console', (message) => {
@@ -142,7 +143,7 @@ export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: v
         if (type === 'error' && !text.startsWith('Failed to load resource')) problems.push(text);
       });
       await use();
-      expect(problems).toEqual([]);
+      expect(problems.filter((text) => !expectedErrors.some((allowed) => allowed.test(text)))).toEqual([]);
     },
     { auto: true },
   ],

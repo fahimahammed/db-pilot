@@ -1,4 +1,4 @@
-import { ROLES } from '@dbpilot/core';
+import { ConflictError, ROLES } from '@dbpilot/core';
 import { z } from 'zod';
 import { actorOf, ANY_ROLE } from '../access.ts';
 import type { App, RouteDeps } from '../app.ts';
@@ -157,9 +157,20 @@ export function adminRoutes(app: App, deps: RouteDeps): void {
 
   app.post(
     '/api/recovery-key',
-    { config: ownerOnly, schema: { response: { 201: z.object({ recoveryKey: z.string() }) } } },
+    {
+      config: ownerOnly,
+      schema: {
+        body: z.strictObject({ replace: z.boolean().default(false) }).nullish(),
+        response: { 201: z.object({ recoveryKey: z.string() }) },
+      },
+    },
     async (req, reply) => {
-      const recoveryKey = change(req, { action: 'recovery_key.create' }, () => keys.createRecoveryKey());
+      const recoveryKey = change(req, { action: 'recovery_key.create' }, () => {
+        if (keys.hasRecoveryKey() && !req.body?.replace) {
+          throw new ConflictError('dbpilot already has a recovery key. A new one makes it useless, so ask to replace it');
+        }
+        return keys.createRecoveryKey();
+      });
       return reply.code(201).send({ recoveryKey });
     },
   );

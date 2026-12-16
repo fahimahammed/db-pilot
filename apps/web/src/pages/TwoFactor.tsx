@@ -1,39 +1,43 @@
-import { useQuery } from '@tanstack/react-query';
 import qrcode from 'qrcode-generator';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { request } from '../api.ts';
 import { refreshState, useSubmit } from '../data.tsx';
-import { Button, ErrorNote, Field, KeepSafe, Loading } from '../ui.tsx';
-import { Narrow } from './SignIn.tsx';
+import { useShowOnce } from '../one-time.tsx';
+import { Button, ErrorNote, Field, Loading, Narrow } from '../ui.tsx';
 
-export function Enroll({ onCodes }: { onCodes(codes: string[]): void }) {
+export function Enroll() {
+  const showOnce = useShowOnce();
   const [code, setCode] = useState('');
-  // Every request makes a new secret, so ask once and do not ask again by itself.
-  const secret = useQuery({
-    queryKey: ['enroll'],
-    queryFn: () => request<{ secret: string; otpauthUrl: string }>('POST', '/api/2fa/enroll'),
-    staleTime: Infinity,
-    gcTime: 0,
-  });
+  const [secret, setSecret] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  // Every request makes a new secret, so it is asked for once, and kept only by this component.
+  const load = useSubmit(async () => setSecret(await request('POST', '/api/2fa/enroll')));
+  useEffect(() => {
+    void load.submit();
+  }, []);
   const { busy, error, submit } = useSubmit(async () => {
     const { backupCodes } = await request<{ backupCodes: string[] }>('POST', '/api/2fa/confirm', { code });
-    onCodes(backupCodes);
+    showOnce({
+      title: 'Store your backup codes',
+      text: 'Each code works once, in place of your authenticator app. Keep them in your password manager.',
+      secrets: backupCodes,
+    });
   });
   return (
     <Narrow title="Set up 2FA">
       <p>Everyone who uses dbpilot needs a second step to sign in. Scan this with your authenticator app.</p>
-      {secret.isPending && <Loading />}
-      <ErrorNote>{secret.error?.message}</ErrorNote>
-      {secret.data && (
+      {load.busy && <Loading />}
+      <ErrorNote>{load.error}</ErrorNote>
+      {load.error && <Button onClick={() => void load.submit()}>Try again</Button>}
+      {secret && (
         <>
-          <QrCode text={secret.data.otpauthUrl} />
+          <QrCode text={secret.otpauthUrl} />
           <p className="text-sm">
             Or type this key into the app:{' '}
-            <code data-testid="totp-secret" className="font-mono break-all">{secret.data.secret}</code>
+            <code data-testid="totp-secret" className="font-mono break-all">{secret.secret}</code>
           </p>
           <form className="space-y-4" onSubmit={submit}>
             <Field label="6-digit code" value={code} onValue={setCode} inputMode="numeric"
-              autoComplete="one-time-code" hint="The code that the app shows now" />
+              autoComplete="one-time-code" hint="The code that the app shows now. If you opened this page twice, scan the newest QR code" />
             <ErrorNote>{error}</ErrorNote>
             <Button type="submit" busy={busy}>Turn on 2FA</Button>
           </form>
@@ -58,16 +62,6 @@ function QrCode({ text }: { text: string }) {
     </svg>
   );
 }
-
-export const BackupCodes = ({ codes, onStored }: { codes: string[]; onStored(): void }) => (
-  <Narrow title="Store your backup codes">
-    <p>
-      Each code works once, in place of your authenticator app. <strong>They are shown only now.</strong>{' '}
-      Keep them in your password manager.
-    </p>
-    <KeepSafe secrets={codes} onStored={onStored} />
-  </Narrow>
-);
 
 export function Verify({ onRestart }: { onRestart(): void }) {
   const [code, setCode] = useState('');

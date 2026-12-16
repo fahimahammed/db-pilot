@@ -68,7 +68,7 @@ Repeat for every database server. Examples use `db1`, `db2` and `db3`.
 ssh-keygen -t ed25519 -f ~/.ssh/dbpilot_lab -C dbpilot-lab
 ```
 
-The private key never leaves the control VPS. Use a separate key for each cluster. For automatic work, dbpilot needs a key it can read without asking you, so leave the passphrase empty in the lab and protect the file.
+Keep this private key on the control VPS. Use a separate key for each cluster. For automatic work, dbpilot needs a key it can read without asking you, so leave the passphrase empty in the lab and protect the file.
 
 **2. Create a management user** on the VPS. Log in as `root` or your provider's default user:
 
@@ -174,7 +174,7 @@ Everyone needs 2FA. Help for lockouts, on the control VPS:
 
 | Problem | Command |
 |---|---|
-| Lost password, authenticator and backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
+| Lost password, authenticator or backup codes | `pnpm dbpilot user reset <email>` prints an invite code |
 | Lost `master.key` | `pnpm dbpilot key recover` asks for the recovery key |
 
 **Keep the recovery key offline.** You create it in the console, under **Users**. If `master.key` is lost and there is no recovery key, dbpilot does not start and its stored secrets cannot be read by anyone. The only way on is an empty data folder, where you add every server again. Your MongoDB servers are not affected.
@@ -193,7 +193,9 @@ Then open `http://localhost:3000` on your PC. Keep the terminal open while you u
 
 1. **First time:** enter the setup code, your email and a password. Scan the QR code with an authenticator app, then store the 10 backup codes. They are shown once.
 2. **Create a recovery key** when the console reminds you, and store it offline.
-3. **Add a server:** you need its address, the login user and the private SSH key from section B. That key is on the control VPS: show it there with `cat ~/.ssh/dbpilot_lab` and paste all of it, with the first and last line. Compare the fingerprint with the one from your provider's console before you continue.
+3. **Add a server.** Compare the fingerprint with the one from your provider's console before you continue. Which way to use depends on where the private SSH key is:
+   - The key from section B is on the control VPS and should stay there. Add the server with `pnpm dbpilot server add` as shown above. It then appears in the console.
+   - A key that is on your PC can be chosen or pasted in the console. dbpilot stores it encrypted.
 4. **Check it.** A check only reads from the server.
 5. **Invite others** under **Users**. Send the invite code to them yourself, because dbpilot sends no email.
 

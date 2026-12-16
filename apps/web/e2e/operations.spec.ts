@@ -77,4 +77,21 @@ test('an unknown operation is explained', async ({ page, control }) => {
   await control.signIn(page, 'viewer');
   await page.goto(`${control.url}/operations/nope`);
   await expect(page.getByRole('alert')).toContainText('Operation nope not found');
+  let requests = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/operations/')) requests++; });
+  await page.waitForTimeout(6_000);
+  expect(requests).toBe(0);
+});
+
+test.describe('a page that breaks', () => {
+  test('offers a reload in place of an empty screen', async ({ page, control, expectedErrors }) => {
+    expectedErrors.push(/./);
+    await control.signIn(page, 'viewer');
+    await page.route('**/api/operations/x', (route) => route.fulfill({ json: { type: 'x', status: 'from-a-newer-version', steps: [], error: null } }));
+    await page.goto(`${control.url}/operations/x`);
+    await expect(page.getByRole('alert')).toContainText('This page stopped working');
+    await page.unroute('**/api/operations/x');
+    await page.getByRole('button', { name: 'Reload' }).click();
+    await expect(page.getByRole('alert')).toContainText('Operation x not found');
+  });
 });

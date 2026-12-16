@@ -8,6 +8,7 @@ import type { App, RouteDeps } from '../app.ts';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
 import { matchTotp, newTotpSecret, otpauthUrl } from '../auth/totp.ts';
 import { HttpError } from '../http-error.ts';
+import { POLLED } from './operations.ts';
 
 const MINUTE = 60_000;
 const FULL_SESSION_MS = 12 * 60 * MINUTE;
@@ -234,6 +235,7 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
     '/api/state',
     {
       config: { access: 'public' },
+      logLevel: POLLED,
       schema: {
         response: {
           200: z.object({

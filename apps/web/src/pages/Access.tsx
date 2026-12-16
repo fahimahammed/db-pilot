@@ -1,8 +1,9 @@
 import type { Role } from '@dbpilot/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { request, type User } from '../api.ts';
-import { refreshReads, refreshState, useRead, useSubmit } from '../data.tsx';
-import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, KeepSafe, Labeled, Loading, Note, Page } from '../ui.tsx';
+import { refreshReads, useRead, useSubmit } from '../data.tsx';
+import { type OneTime, useShowOnce } from '../one-time.tsx';
+import { Badge, Button, Card, CONTROL, ErrorNote, Field, FocusNote, Labeled, Loading, Page } from '../ui.tsx';
 
 const ROLE_HELP: Record<Role, string> = {
   viewer: 'Can look at everything, but change nothing',
@@ -28,7 +29,10 @@ export function Access({ hasRecoveryKey }: { hasRecoveryKey: boolean }) {
                 <tr key={user.id} className="border-t border-slate-200 dark:border-slate-700">
                   <td className="py-2 pr-3 break-all">{user.email}</td>
                   <td className="pr-3">{user.role}</td>
-                  <td><Badge tone={user.ready ? 'good' : 'plain'}>{user.ready ? 'Active' : 'Invited'}</Badge></td>
+                  <td className="py-2">
+                    <Badge tone={user.ready ? 'good' : 'plain'}>{user.ready ? 'Active' : 'Invited'}</Badge>
+                    {!user.ready && <NewInvite user={user} />}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -41,15 +45,38 @@ export function Access({ hasRecoveryKey }: { hasRecoveryKey: boolean }) {
   );
 }
 
+const inviteFor = (email: string, code: string): OneTime => ({
+  title: 'Send the invite code',
+  text: `Send this code to ${email}. It works once, within 7 days. They open this console and choose “I have an invite code”.`,
+  secrets: [code],
+});
+
+/** For a code that was lost or is too old. The old one stops working. */
+function NewInvite({ user: { id, email } }: { user: User }) {
+  const showOnce = useShowOnce();
+  const { busy, error, submit } = useSubmit(async () => {
+    const { inviteCode } = await request<{ inviteCode: string }>('POST', `/api/users/${encodeURIComponent(id)}/reset`);
+    showOnce(inviteFor(email, inviteCode));
+  });
+  return (
+    <>
+      <button type="button" aria-disabled={busy || undefined}
+        className="mt-1 block min-h-6 cursor-pointer text-left underline" onClick={() => void submit()}>
+        New invite code<span className="sr-only"> for {email}</span>
+      </button>
+      <ErrorNote>{error}</ErrorNote>
+    </>
+  );
+}
+
 function InviteUser() {
+  const showOnce = useShowOnce();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('viewer');
-  const [invite, setInvite] = useState<{ email: string; code: string } | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     const { inviteCode } = await request<{ inviteCode: string }>('POST', '/api/users', { email, role });
-    setInvite({ email, code: inviteCode });
-    setEmail('');
-    await refreshReads();
+    showOnce(inviteFor(email, inviteCode));
+    void refreshReads();
   });
   return (
     <Card>
@@ -68,47 +95,42 @@ function InviteUser() {
         <ErrorNote>{error}</ErrorNote>
         <Button type="submit" busy={busy}>Create invite</Button>
       </form>
-      {invite && (
-        <div role="status" className="space-y-3">
-          <p>
-            Send this code to <strong className="break-all">{invite.email}</strong>. It is shown only now and works
-            once, within 7 days. They open this console and choose “I have an invite code”.
-          </p>
-          <p data-testid="secret-to-store" className="rounded-lg bg-slate-100 p-4 font-mono text-sm break-all dark:bg-slate-800">{invite.code}</p>
-          <CopyButton text={invite.code} />
-        </div>
-      )}
     </Card>
   );
 }
 
 function RecoveryKey({ exists }: { exists: boolean }) {
-  const [key, setKey] = useState<string | null>(null);
+  const showOnce = useShowOnce();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [replacing, setReplacing] = useState(false);
   const { busy, error, submit } = useSubmit(async () => {
-    const { recoveryKey } = await request<{ recoveryKey: string }>('POST', '/api/recovery-key');
-    setKey(recoveryKey);
-    setReplacing(false);
-    await refreshState();
+    // `replace` is sent only after the warning. Without it, the controller keeps an existing key.
+    const { recoveryKey } = await request<{ recoveryKey: string }>('POST', '/api/recovery-key', { replace: replacing });
+    showOnce({
+      title: 'Store the recovery key',
+      text: 'It opens the stored secrets when master.key is lost. Keep it offline, away from the control server.',
+      secrets: [recoveryKey],
+    });
   });
+  const keepOld = () => {
+    setReplacing(false);
+    heading.current?.focus();
+  };
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Recovery key</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Recovery key</h2>
       <p>
         It opens the stored secrets when the file <code>master.key</code> is lost. Keep it offline, away from the
         control server.
       </p>
-      {key !== null && <KeepSafe secrets={[key]} onStored={() => setKey(null)} />}
-      {key === null && !exists && <Button busy={busy} onClick={() => void submit()}>Create recovery key</Button>}
-      {key === null && exists && !replacing && (
-        <Button secondary onClick={() => setReplacing(true)}>Replace recovery key</Button>
-      )}
-      {key === null && replacing && (
+      {!exists && <Button busy={busy} onClick={() => void submit()}>Create recovery key</Button>}
+      {exists && !replacing && <Button secondary onClick={() => setReplacing(true)}>Replace recovery key</Button>}
+      {exists && replacing && (
         <div className="space-y-3">
-          <Note tone="warn">The old recovery key stops working as soon as you create a new one.</Note>
+          <FocusNote tone="warn">The old recovery key stops working as soon as you create a new one.</FocusNote>
           <div className="flex flex-wrap gap-3">
             <Button busy={busy} onClick={() => void submit()}>Create new key</Button>
-            <Button secondary onClick={() => setReplacing(false)}>Keep the old key</Button>
+            <Button secondary onClick={keepOld}>Keep the old key</Button>
           </div>
         </div>
       )}

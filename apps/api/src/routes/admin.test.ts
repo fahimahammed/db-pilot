@@ -118,3 +118,13 @@ test('the recovery key from the API really recovers the secrets', async () => {
   expect(recovered.unseal(sealed, 'x')).toBe('a');
   expect(actions()).toEqual(['recovery_key.create null ok']);
 });
+
+test('a recovery key is replaced only on purpose', async () => {
+  const first = (await asOwner('POST', '/api/recovery-key')).body.recoveryKey;
+  for (const body of [undefined, { replace: false }]) {
+    expect((await asOwner('POST', '/api/recovery-key', body)).status).toBe(409);
+  }
+  KeyRing.recover(t.db, join(t.dir, 'new.key'), first);
+  expect((await asOwner('POST', '/api/recovery-key', { replace: true })).status).toBe(201);
+  expect(() => KeyRing.recover(t.db, join(t.dir, 'new2.key'), first)).toThrow(/does not match/);
+});

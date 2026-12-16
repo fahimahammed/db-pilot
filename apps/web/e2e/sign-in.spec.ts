@@ -24,7 +24,7 @@ async function enroll(page: Page) {
   return page.getByTestId('secret-to-store').locator('li').allTextContents();
 }
 async function storeCodes(page: Page) {
-  await page.getByLabel('I stored them in a safe place').check();
+  await page.getByLabel('I saved this in a safe place').check();
   await button(page, 'Continue').click();
 }
 async function login(page: Page, password = PASSWORD) {
@@ -98,9 +98,16 @@ test('an invited user chooses a password and gets 2FA', async ({ page, control, 
   await page.getByLabel('Email').fill(EMAIL);
   await page.getByLabel('Role').selectOption('viewer');
   await button(page, 'Create invite').click();
-  const code = (await page.getByTestId('secret-to-store').textContent()) ?? '';
+  await expect(heading(page, 'Send the invite code')).toBeFocused();
+  const lost = (await page.getByTestId('secret-to-store').textContent()) ?? '';
+  await expectAccessible(page);
+  await storeCodes(page);
   await expect(page.getByRole('row', { name: new RegExp(EMAIL) })).toContainText('Invited');
   await expectAccessible(page);
+  // The first code was lost, so the owner makes another one.
+  await button(page, `New invite code for ${EMAIL}`).click();
+  const code = (await page.getByTestId('secret-to-store').textContent()) ?? '';
+  expect(code).not.toBe(lost);
 
   const other = await (await browser.newContext()).newPage();
   await other.goto(control.url);
@@ -132,18 +139,29 @@ test('a person can leave the 2FA step and sign in with another account', async (
 });
 
 test('the owner is reminded to create a recovery key', async ({ page, control }) => {
-  await control.signIn(page, 'owner');
+  const { id } = await control.signIn(page, 'owner');
   await page.goto(control.url);
   await page.getByRole('link', { name: 'Create a recovery key' }).click();
   await button(page, 'Create recovery key').click();
   await expect(page.getByTestId('secret-to-store')).toHaveText(/^([0-9A-F]{8}-){7}[0-9A-F]{8}$/);
   await expectAccessible(page);
-  await expect(page.getByRole('link', { name: 'Create a recovery key' })).toHaveCount(0);
+  const key = await page.getByTestId('secret-to-store').textContent();
+  // Neither Back nor the end of the session may lose the key.
+  await page.goBack();
+  control.access.endSessions(id);
+  const state = page.waitForResponse('**/api/state');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  expect((await (await state).json()).step).toBe('signed_out');
+  await expect(page.getByTestId('secret-to-store')).toHaveText(key ?? '');
+  await control.signIn(page, 'owner');
   await storeCodes(page);
+  await page.getByRole('link', { name: 'Users' }).click();
+  await expect(page.getByRole('link', { name: 'Create a recovery key' })).toHaveCount(0);
   // A new key makes the stored one useless, so that needs a second step.
   await button(page, 'Replace recovery key').click();
-  await expect(page.getByText('The old recovery key stops working')).toBeVisible();
+  await expect(page.getByText('The old recovery key stops working')).toBeFocused();
   await button(page, 'Keep the old key').click();
+  await expect(heading2(page, 'Recovery key')).toBeFocused();
   expect(control.audit.list({ limit: 10 }).filter((e) => e.action === 'recovery_key.create')).toHaveLength(1);
 });
 
@@ -185,4 +203,72 @@ test('a controller that cannot be reached is explained', async ({ page, control 
   await button(page, 'Create owner').click();
   await expect(page.getByRole('alert').first()).toContainText('controller');
   await expect(button(page, 'Create owner')).toBeEnabled();
+});
+
+test('an old page cannot silently replace the recovery key of another owner', async ({ page, control }) => {
+  await control.signIn(page, 'owner');
+  await page.goto(`${control.url}/users`);
+  await expect(button(page, 'Create recovery key')).toBeVisible();
+  // Another owner was faster.
+  await page.evaluate(() => fetch('/api/recovery-key', { method: 'POST' }));
+  await button(page, 'Create recovery key').click();
+  await expect(page.getByRole('alert')).toContainText('already has a recovery key');
+  await expect(button(page, 'Replace recovery key')).toBeVisible();
+  await button(page, 'Replace recovery key').click();
+  await button(page, 'Create new key').click();
+  await expect(heading(page, 'Store the recovery key')).toBeFocused();
+});
+
+test('continuing after the backup codes does not start 2FA again, also on a bad connection', async ({ page, control }) => {
+  await fillSetup(page, control);
+  await enroll(page);
+  let enrolls = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/2fa/enroll')) enrolls++; });
+  await page.route('**/api/state', (route) => route.abort());
+  await storeCodes(page);
+  await expect(page.getByRole('alert')).toContainText('Cannot reach the controller');
+  await expect(heading(page, 'Store your backup codes')).toBeVisible();
+  await page.unroute('**/api/state');
+  await page.route('**/api/state', async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
+  await button(page, 'Continue').click();
+  await expect(heading(page, 'Servers')).toBeFocused();
+  expect(enrolls).toBe(0);
+});
+
+test('the 2FA secret of one person is never shown to another', async ({ page, control }) => {
+  const pending = async (email: string) => {
+    const { id } = control.access.createUser({ email, role: 'viewer' });
+    control.access.setPassword(id, 'unusable');
+    const value = control.access.createSession(id, 'pending', Date.now(), 60_000);
+    await page.context().addCookies([{ name: 'dbpilot_session', value, url: control.url }]);
+  };
+  await pending('a@example.com');
+  await page.goto(control.url);
+  const first = await page.getByTestId('totp-secret').textContent();
+  await pending('b@example.com');
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('totp-secret')).not.toHaveText(first ?? '');
+  await enroll(page);
+  expect(control.audit.list({ limit: 1 })[0]).toMatchObject({ actor: 'b@example.com', action: '2fa.confirm' });
+});
+
+test('an ended session is explained, a sign-out is not', async ({ page, control }) => {
+  const { id } = await control.signIn(page, 'viewer');
+  await page.goto(control.url);
+  await expect(heading(page, 'Servers')).toBeVisible();
+  control.access.endSessions(id);
+  await page.getByRole('link', { name: 'Operations' }).click();
+  await expect(page.getByText('Your session ended')).toBeVisible();
+  await control.signIn(page, 'viewer');
+  await page.goto(control.url);
+  // The answer to the sign-out arrives, and then the connection is lost.
+  await expect(heading(page, 'Servers')).toBeVisible();
+  await page.route('**/api/state', (route) => route.abort());
+  await button(page, 'Sign out').click();
+  await expect(heading(page, 'Sign in')).toBeVisible();
+  await expect(page.getByText('Your session ended')).toHaveCount(0);
+  await expect(page.getByText('viewer@example.com')).toHaveCount(0);
 });
