@@ -34,8 +34,10 @@ app.post('/clusters/:id/switchover', {
 | Not found, or in a project the user cannot see | 404 |
 | Cluster already has an active operation | 409 with that operation's id |
 | Same idempotency key again | 202 with the **same** operation |
-| Bad input | 400 |
-| Dangerous action without typed confirmation in the body | 422 |
+| Bad input, or a changing route without an `Idempotency-Key` header | 400 |
+| Dangerous action (delete, forced recovery) without the typed cluster name in the body | 422 |
+
+Deleting a cluster is an operation like any other. It is Owner only, offers a final backup and keeps existing backups.
 
 ## Rules
 

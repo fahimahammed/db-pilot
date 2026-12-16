@@ -23,14 +23,14 @@ sudo apt-get update
 apt-cache madison percona-server-mongodb     # choose the tested patch
 ```
 
-Pin every `percona-server-mongodb*` package to the same version and hold it. The package starts `mongod` by itself after install, so prevent that until the configuration, login and firewall are ready.
+Pin every `percona-server-mongodb*` package to the same version and hold it. The package starts `mongod` by itself after install. Prevent it: before installing, create an executable `/usr/sbin/policy-rc.d` containing `#!/bin/sh` and `exit 101`. Afterwards **always** remove it, confirm that `mongod` is not running, and start it only once configuration, login and firewall are ready.
 
 ## Configuration
 
 - Always a replica set, even with one node. Backup needs it, and it can grow later.
 - `authorization: enabled`, plus member authentication, before any network address is added to `bindIp`.
 - `net.tls.mode: requireTLS`.
-- Transparent Huge Pages **enabled** for 8.0 and newer. Older guides that disable it are for 7.0 and earlier.
+- Transparent Huge Pages **enabled** for 8.0 and newer, because its memory allocator depends on them. Write `always` to `/sys/kernel/mm/transparent_hugepage/enabled` from a systemd oneshot unit ordered `Before=mongod.service`, and read it back after a reboot. Guides that disable it are for 7.0 and earlier.
 - Change `mongod.conf` by parsing the YAML, never with `sed`.
 
 ## Users

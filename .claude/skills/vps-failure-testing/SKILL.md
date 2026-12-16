@@ -7,7 +7,7 @@ description: Use when testing dbpilot by hand or automatically on VPS or AWS EC2
 
 dbpilot is tested on real servers: one control VPS plus 1 to 4 database servers. Do not use or start local Docker. Use throwaway servers and fake data only.
 
-Before any destructive command, confirm the hostname and that the server is marked as a test server.
+Before any destructive command, confirm the hostname and that the server is marked as a test server. The `sysrq` commands below cut power **instantly, without saving anything**.
 
 ## Choose the right failure
 

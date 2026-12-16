@@ -19,7 +19,7 @@ All voters healthy, lag low and known, a recent backup, no other active operatio
 4. Raise to `votes: 1, priority: 1`, as **one voting change per reconfig**.
 5. Verify from every member, then start the next one.
 
-Growing from 1 to 3 passes through 2 voters, where losing **either** node stops writes. Let both new members catch up first, then give the votes one right after the other. Never show 1 or 2 nodes as highly available.
+Growing from 1 to 3 passes through 2 voters, where losing **either** node stops writes. So: add both new members without votes, wait until **both** have caught up, give the second member its vote, confirm it is healthy, then immediately give the third its vote in a separate reconfig. Never show 1 or 2 nodes as highly available.
 
 ## Replace or remove
 
@@ -27,7 +27,9 @@ Add the replacement and let it catch up **before** removing the old member, if t
 
 ## Switchover and rolling update
 
-Secondaries first, one at a time. Then `rs.stepDown()`, then the old primary. Stop at the first unhealthy node and leave the others alone. Expect one short write pause, and say so.
+**Switchover only:** confirm a healthy, caught-up secondary, then `rs.stepDown()`. Nothing is restarted.
+
+**Rolling update:** secondaries first, one at a time. Then `rs.stepDown()`, then the old primary. Stop at the first unhealthy node and leave the others alone. Expect one short write pause, and say so.
 
 ## Majority lost (2 of 3 down)
 

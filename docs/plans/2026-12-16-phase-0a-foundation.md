@@ -174,8 +174,10 @@ test('refuses a database from a newer dbpilot', () => {
 });
 ```
 
+Also test `does not migrate under a running controller`: set `user_version` back to 0 in a database whose `controller_lease` row expires in the future. `openDatabase(dir)` throws `/another controller is running/` and `user_version` is still 0. With an expired lease, the guard lets it continue.
+
 - [ ] **Step 2: Run** `pnpm test packages/store`. Expected: FAIL.
-- [ ] **Step 3: Implement** `openDatabase`. Migrations are an ordered array of SQL strings. Each runs in its own transaction and then raises `user_version`. Migration 1:
+- [ ] **Step 3: Implement** `openDatabase`. Migrations are an ordered array of SQL strings. Each runs in its own transaction and then raises `user_version`. Before applying a waiting migration to an existing database, check `controller_lease` (if the table exists) and refuse while the lease is live. Export the guard as `assertNoLiveLease(db: Database, nowMs: number): void`, so the test can call it directly for the expired case. Migration 1:
 
 ```sql
 CREATE TABLE servers (

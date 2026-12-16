@@ -9,12 +9,12 @@ One controller process owns all work. It must be safe to kill at any moment.
 
 ## Startup order
 
-1. Open SQLite and apply migrations.
+1. Open SQLite. If migrations are waiting **and** another controller holds a live lease, exit 1 without migrating. Otherwise migrate.
 2. Take the controller lease. If another process holds it, print who and **exit 1 before touching any operation**.
 3. Call `markInterrupted()`, which turns leftover `running` operations into `unknown`.
 4. Start the worker, then the API.
 
-Step 3 before step 2 would break the operations of a controller that is still alive.
+Migrating under a running controller can break it. Step 3 before step 2 would break the operations of a controller that is still alive.
 
 Renew the lease on a timer. If renewal fails, stop starting new steps and exit.
 
