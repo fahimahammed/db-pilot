@@ -127,7 +127,7 @@ ping -c 3 <DB2_PRIVATE_IP>
 
 ### While building: run from source
 
-*Target: works after slice 0A.*
+*Works now for adding and checking servers. Tested with local SSH servers, not yet on a real VPS.*
 
 You write code on your PC and push it to Git. The control VPS pulls and runs it. If the repository is private, give the VPS a **read-only** deploy key.
 

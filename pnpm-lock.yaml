@@ -176,6 +176,21 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.3(@types/node@26.6.12))
 
+  apps/cli:
+    dependencies:
+      '@dbpilot/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@dbpilot/ssh':
+        specifier: workspace:*
+        version: link:../../packages/ssh
+      '@dbpilot/store':
+        specifier: workspace:*
+        version: link:../../packages/store
+      commander:
+        specifier: 15.1.0
+        version: 15.1.0
+
   packages/core: {}
 
   packages/ssh:
@@ -499,6 +514,10 @@ packages:
   chai@6.3.0:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
+
+  commander@15.1.0:
+    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
+    engines: {node: '>=22.12.0'}
 
   cpu-features@0.0.10:
     resolution: {integrity: sha512-9IkYqtX3YHPCzoVg1Py+o9057a3i0fp7S530UWokCSaFVTc7CwXPRiOjRjBQQ18ZCNafx78YfnG+HALxtVmOGA==}
@@ -955,6 +974,8 @@ snapshots:
     optional: true
 
   chai@6.3.0: {}
+
+  commander@15.1.0: {}
 
   cpu-features@0.0.10:
     dependencies:

@@ -1,6 +1,6 @@
 # dbpilot documentation
 
-**Project status: planning.** No product code exists yet. Pages marked *target* describe how dbpilot must work once the named phase is finished.
+**Project status: Phase 0.** Slice 0A is built: dbpilot can add a server, check that it is suitable, and list servers. It changes nothing on them yet. Human tests 0.1 to 0.5 on a real VPS are still open. Pages marked *target* describe how dbpilot must work once the named phase is finished.
 
 | Read this | To learn | Usable today? |
 |---|---|---|
@@ -8,8 +8,8 @@
 | [1. Prerequisites](./01-prerequisites.md) | Servers, accounts, ports and tools you need | Yes |
 | [2. Tech stack](./02-tech-stack.md) | What we use, versions and why | Yes |
 | [3. Implementation plan](./03-implementation-plan.md) | All phases, work items and gates | Yes |
-| [4. Setup guide](./04-setup-guide.md) | Prepare the control VPS, database servers and storage | Server part yes, dbpilot part is *target* |
-| [5. Human testing guide](./05-human-testing-guide.md) | Test by hand, step by step, on 1, 2 or 3 VPS servers | Part A yes, Part B is *target* |
+| [4. Setup guide](./04-setup-guide.md) | Prepare the control VPS, database servers and storage | Server part yes. In section D, adding and checking servers works, the rest is *target* |
+| [5. Human testing guide](./05-human-testing-guide.md) | Test by hand, step by step, on 1, 2 or 3 VPS servers | Part A yes, tests 0.1 to 0.5 yes, the rest of Part B is *target* |
 | [6. Production deployment](./06-production-deployment.md) | Go live safely | *Target*, Phase 4 |
 | [7. Operations runbook](./07-operations-runbook.md) | What to do when something breaks | *Target*, Phase 4 |
 | [8. Testing on AWS EC2](./08-aws-ec2-testing.md) | Create the test servers on AWS | Yes |
