@@ -10,3 +10,10 @@ dist/
 node_modules/
 command.sh
 implementation-plan/
+# Idea MVP experiments
+idea-mvp/
+# Browser for tests and its results
+.browsers/
+test-results/
+# Go and other tools that only this project uses
+.tools/

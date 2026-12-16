@@ -1,0 +1,14 @@
+{
+  "name": "@dbpilot/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@dbpilot/backup": "workspace:*",
+    "@dbpilot/cluster": "workspace:*",
+    "@dbpilot/core": "workspace:*",
+    "@dbpilot/ssh": "workspace:*",
+    "@dbpilot/store": "workspace:*",
+    "commander": "15.1.0"
+  }
+}

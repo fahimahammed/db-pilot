@@ -1,117 +1,38 @@
-
 ---
 name: nodejs-best-practices
-description: Design and implement reliable Node.js CLI applications with TypeScript, async workflows, SSH orchestration, resource management, and maintainable architecture. Use when building or reviewing dbctl.
+description: Use when writing Node.js runtime code in dbpilot such as the worker, startup and shutdown, the controller lease, a second controller started by accident, database migrations, SQLite access or backup, timeouts, SSH sessions or parallel work across servers, or when seeing SQLITE_BUSY, hanging processes or leaked connections.
 ---
 
-# Node.js Best Practices
+# Node.js runtime in dbpilot
 
-## Project Context
+One controller process owns all work. It must be safe to kill at any moment.
 
-`dbctl` is a local Node.js and TypeScript CLI for managing remote Ubuntu servers and MongoDB installations over SSH.
+## Startup order
 
-- No web dashboard or backend API.
-- No permanently running remote agent.
-- All server management and metrics collection should be CLI-based.
+1. Open SQLite. If migrations are waiting **and** another controller holds a live lease, exit 1 without migrating. Otherwise migrate.
+2. Take the controller lease. If another process holds it, print who and **exit 1 before touching any operation**.
+3. Call `markInterrupted()`, which turns leftover `running` operations into `unknown`.
+4. Start the worker, then the API.
 
-## Architecture
+Migrating under a running controller can break it. Step 3 before step 2 would break the operations of a controller that is still alive.
 
-- Keep the CLI as the composition root: parse arguments, validate input, invoke application services, and format output.
-- Separate command handlers, application logic, domain models, infrastructure adapters, persistence, and presentation.
-- Keep business logic independent of Commander.js, SSH libraries, terminal rendering, and filesystem details.
-- Define interfaces at infrastructure boundaries.
-- Avoid circular dependencies and oversized service classes.
-- Centralize configuration loading and dependency construction.
+Renew the lease on a timer. If renewal fails, stop starting new steps and exit.
 
-## Async Operations
+## SQLite
 
-- Use `async`/`await` consistently.
-- Await every asynchronous operation. Never create floating Promises.
-- Use `Promise.all` only for independent operations.
-- Use bounded concurrency for multi-server operations.
-- Use `Promise.allSettled` when every target must be reported, even if some operations fail.
-- Add timeouts to network and remote operations.
-- Support `AbortSignal` for cancellation where practical.
-- Propagate cancellation instead of converting it into an ordinary failure.
-- Use bounded retries with backoff only for transient, idempotent operations.
-- Never automatically retry destructive operations without a safe strategy.
+- `better-sqlite3` is synchronous. Keep transactions short, and never `await` inside one.
+- Never hold a transaction open during SSH, HTTP or MongoDB calls: save intent, do the work, save the result.
+- Set WAL, `foreign_keys = ON` and `busy_timeout = 5000` on every connection.
+- Back up with `db.backup()`. Never copy the live file.
 
-## Resource Management
+## Remote work
 
-Treat these as resources requiring cleanup:
+- Every SSH, HTTP and MongoDB call has a timeout.
+- A timeout means **unknown**, not failed. **REQUIRED:** use `operation-engine` for steps that change a server.
+- Retry reads only. Never wrap a changing call in a generic retry helper.
+- Limit parallel servers (default 4). Use `Promise.allSettled` when every server must be reported.
+- Close sessions in `finally`. Limit captured output to 1 MiB.
 
-- SSH connections and channels
-- Streams
-- File handles
-- Child processes
-- Timers
-- Temporary files
+## Shutdown
 
-Use `try/finally` or dedicated lifecycle helpers to guarantee cleanup.
-
-Handle SIGINT and SIGTERM gracefully:
-
-1. Stop scheduling new work.
-2. Cancel active tasks where possible.
-3. Close SSH connections and streams.
-4. Clean up temporary resources.
-5. Exit with an appropriate status code.
-
-Do not leave child processes or SSH sessions running after a command finishes.
-
-## CLI Design
-
-- Commands must have predictable exit codes.
-- Provide concise and actionable error messages.
-- Support `--help` and consistent option naming.
-- Avoid interactive prompts in non-interactive environments.
-- Require explicit flags for unattended execution.
-- Confirm destructive operations.
-- Provide a deliberate `--yes` option for automation.
-- Keep terminal rendering separate from command logic.
-- When outputting JSON, write progress and diagnostics to stderr.
-
-## Configuration and Persistence
-
-- Validate configuration at runtime using a schema.
-- Use atomic writes for local configuration updates where feasible.
-- Set restrictive permissions on files containing secrets.
-- Handle missing, corrupt, and incompatible configuration explicitly.
-- Store only the minimum credentials and metadata required.
-
-## Logging and Error Handling
-
-- Use structured logging with appropriate levels.
-- Never log passwords, private keys, tokens, or credentials.
-- Define typed application errors.
-- Preserve original error causes.
-- Distinguish validation, authentication, connectivity, timeout, remote-command, and persistence errors.
-- Include server and operation context without exposing secrets.
-
-## Testing
-
-- Unit-test domain and application logic without real SSH connections.
-- Mock infrastructure through interfaces.
-- Test timeouts, cancellation, partial failures, and cleanup.
-- Add integration tests for SSH and filesystem adapters.
-- Never depend on production servers or real credentials in automated tests.
-
-## Implementation Workflow
-
-1. Inspect the existing project structure.
-2. Identify the command, use case, domain types, and infrastructure boundaries.
-3. Define input/output types and expected failures.
-4. Implement the smallest cohesive change.
-5. Add tests for success and failure scenarios.
-6. Run formatting, linting, type-checking, and tests.
-7. Update CLI help and documentation when behavior changes.
-
-## Definition of Done
-
-- No unhandled Promise rejections.
-- Resources are cleaned up correctly.
-- Cancellation is handled.
-- Errors are actionable.
-- Secrets are redacted.
-- Important failure paths are tested.
-- CLI output and exit codes are consistent.
+On `SIGTERM`: take no new steps, let the current step finish for up to 30 s, close sessions, release the lease, exit. A step cut off here becomes `unknown` at the next start, which is expected.

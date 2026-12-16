@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-teal-600);
+    outline-offset: 2px;
+  }
+  /* Headings get focus when the page changes, so that screen readers read them. */
+  h1:focus-visible,
+  h2:focus-visible {
+    outline: none;
+  }
+}

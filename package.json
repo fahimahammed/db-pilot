@@ -1,34 +1,24 @@
 {
   "name": "dbpilot",
-  "version": "0.1.0",
-  "description": "Operator CLI for self-hosted MongoDB Community on Ubuntu (S01: local state only)",
+  "private": true,
   "type": "module",
-  "bin": {
-    "dbpilot": "dist/cli/index.js"
-  },
-  "files": [
-    "dist/**/*.js",
-    "README.md",
-    "requirements.md",
-    "install/install.sh"
-  ],
+  "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=26 <27"
   },
-  "packageManager": "pnpm@12.18.0",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "commander": "^14.0.3",
-    "yaml": "^2.8.2",
-    "zod": "^4.3.5"
+    "build": "pnpm --filter @dbpilot/web build && node scripts/build-helper.ts",
+    "test": "vitest run && node scripts/build-helper.ts test",
+    "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test",
+    "browser:install": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright install --only-shell chromium",
+    "typecheck": "tsc -p . && tsc -p apps/web",
+    "dbpilot": "node apps/cli/src/main.ts",
+    "start": "node apps/api/src/main.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.10.1",
-    "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

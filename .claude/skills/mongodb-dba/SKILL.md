@@ -1,146 +1,53 @@
-
 ---
 name: mongodb-dba
-description: Install, configure, operate, monitor, back up, and restore MongoDB 8.0 and 9.0 on supported Ubuntu servers managed by dbctl.
+description: Use when installing, configuring or upgrading MongoDB for dbpilot, choosing a MongoDB version or package, editing mongod.conf, creating database users, sizing connection pools, or checking database health.
 ---
 
-# MongoDB DBA
+# MongoDB in dbpilot
 
-## Supported Scope
+**Install Percona Server for MongoDB (PSMDB) 8.0, not `mongodb-org`.** Physical backups with Percona Backup work only on PSMDB. Installing Community breaks point-in-time recovery as dbpilot designs it.
 
-- Support MongoDB 8.0 and 9.0 only.
-- Do not silently install another major version.
-- Target Ubuntu 24.04 and 26.04 only after verifying official MongoDB compatibility.
-- Use official MongoDB documentation as the source of truth for package names, repositories, supported platforms, and configuration options.
+## Versions
 
-## Preflight Checks
+| Version | Status |
+|---|---|
+| PSMDB 8.0 | Default. Exact patch pinned from the tested list |
+| 8.3 | Not offered until dbpilot's release tests pass |
+| 9.0 | Not offered. Percona had no release on 2026-12-16. Recheck its lifecycle page |
+| 7.0 and older | Migration source only |
 
-Before installation or modification:
+```bash
+sudo percona-release enable psmdb-80 release
+sudo percona-release enable pbm release
+sudo apt-get update
+apt-cache madison percona-server-mongodb     # choose the tested patch
+```
 
-1. Detect Ubuntu release and architecture.
-2. Verify the selected MongoDB version is supported on that OS.
-3. Check CPU, memory, disk capacity, filesystem, and available ports.
-4. Check existing MongoDB packages, processes, data directories, and configuration.
-5. Detect whether the host belongs to a replica set or sharded deployment.
-6. Stop and report conflicts rather than overwriting an existing installation.
+Pin every `percona-server-mongodb*` package to the same version and hold it. The package starts `mongod` by itself after install. Prevent it: before installing, create an executable `/usr/sbin/policy-rc.d` containing `#!/bin/sh` and `exit 101`. Afterwards **always** remove it, confirm that `mongod` is not running, and start it only once configuration, login and firewall are ready.
 
-## Installation and Upgrades
+## Configuration
 
-- Configure the official MongoDB repository using its current documented method.
-- Verify the repository signing key.
-- Explicitly select the requested MongoDB version.
-- Never rely on an unqualified latest package.
-- Verify package origin and installed server version.
-- Prevent accidental major-version upgrades.
-- Verify supported upgrade paths before upgrading.
-- Take and verify a backup before risky upgrades.
-- Never downgrade database files in place.
-- Do not restart MongoDB until the operational impact is understood.
+- Always a replica set, even with one node. Backup needs it, and it can grow later.
+- `authorization: enabled`, plus member authentication, before any network address is added to `bindIp`.
+- `net.tls.mode: requireTLS`.
+- Transparent Huge Pages **enabled** for 8.0 and newer, because its memory allocator depends on them. The Percona 8.0 package already does this when `mongod` starts, so dbpilot adds nothing. Read `/sys/kernel/mm/transparent_hugepage/enabled` back after a reboot. Guides that disable it are for 7.0 and earlier.
+- Change `mongod.conf` by parsing the YAML, never with `sed`.
 
-## MongoDB Configuration
+## Users
 
-- Treat `/etc/mongod.conf` as structured YAML.
-- Do not use fragile text substitutions.
-- Preserve unrelated settings when modifying configuration.
-- Validate YAML before restarting MongoDB.
-- Apply least-privilege ownership and permissions to data, log, and key files.
-- Configure bind addresses deliberately.
-- Never expose MongoDB publicly by default.
-- Enable authentication.
-- Use strong, unique credentials.
-- Configure TLS when required.
-- Keep replica-set and sharding settings explicit.
-- Redact secrets when displaying effective configuration.
+| User | Roles |
+|---|---|
+| Application | `readWrite` on its own database only |
+| Monitoring | `clusterMonitor` |
+| Backup | PBM's documented roles, including its broad `pbmAnyAction` |
+| Admin | Used by dbpilot only, never given to an application |
 
-## Service Lifecycle and Health
+## Connection pools
 
-- Discover the actual systemd service unit, commonly `mongod`.
-- Distinguish service state from database readiness.
-- Verify database connectivity after startup.
-- Use appropriate MongoDB health commands, such as `ping` and server status.
-- Inspect journal and MongoDB logs when startup fails.
-- Do not report a node as healthy solely because its systemd service is active.
+Pools live in each driver. MongoDB needs no PgBouncer-style proxy. Keep `maxPoolSize × app instances` below 80% of the connection limit.
 
-## Database and User Management
+## Healthy means
 
-- Require explicit database, username, and role inputs.
-- Follow least-privilege authorization.
-- Avoid broad administrative roles by default.
-- Never display existing password material.
-- Avoid logging credentials.
-- Avoid embedding secrets in process arguments when safer alternatives exist.
-- Make user creation and role changes explicit.
-- Confirm destructive database, collection, and user removal operations.
+`ping` works after login, the role is `PRIMARY` or `SECONDARY`, lag is known and low, and a majority is reachable. A running systemd service alone proves nothing.
 
-## Monitoring
-
-Collect MongoDB metrics and Linux metrics separately.
-
-Where available, report:
-
-- Connections
-- Operations
-- Memory usage
-- Locks and queues
-- Replication state
-- Replication lag
-- Storage-engine metrics
-- Database and collection statistics
-
-Metric requirements:
-
-- Include units and collection timestamps.
-- Distinguish counters from gauges.
-- Calculate rates from timestamped samples.
-- Never label cumulative counters as per-second rates.
-- Treat unavailable metrics as unavailable, not zero.
-- Avoid high-frequency polling that creates unnecessary load.
-- Support live watch mode with bounded refresh intervals and clean cancellation.
-
-## Backup and Restore
-
-- Select backup methods based on deployment topology and consistency requirements.
-- Use MongoDB Database Tools for logical backups where appropriate.
-- Document consistency limitations for standalone and replica-set deployments.
-- Follow MongoDB documentation for filesystem and snapshot backup consistency.
-- Never casually copy a live data directory.
-- Protect backup files with restrictive permissions.
-- Verify backup completion, exit status, size, and metadata.
-- Identify the restore target explicitly.
-- Require confirmation before overwriting existing data.
-- Never automatically delete the only known-good backup.
-- Document retention and cleanup behavior.
-
-## High-Risk Operations
-
-Treat these operations as high risk:
-
-- Replica-set reconfiguration
-- Resync
-- Repair
-- Restore
-- Major-version upgrade
-- Data-directory changes
-
-Before execution, show:
-
-- Target host
-- Deployment role
-- Expected impact
-- Backup status
-- Rollback considerations
-
-Additional rules:
-
-- Do not run `mongod --repair` as a routine fix.
-- Do not disable authentication as a troubleshooting shortcut.
-- Do not bind MongoDB to all interfaces as a troubleshooting shortcut.
-- Preserve logs and diagnostic evidence during incidents.
-
-## Testing and Documentation
-
-- Test version parsing and compatibility decisions independently.
-- Test configuration generation and validation without a live database.
-- Use disposable MongoDB environments for integration tests.
-- Test standalone and replica-set behavior separately.
-- Document prerequisites, commands, expected output, failure modes, and rollback steps.
+Related: `replica-set-operations`, `backup-recovery`, `linux-administration`.
