@@ -1,6 +1,9 @@
-export type OperationStatus =
-  | 'planned' | 'running' | 'succeeded' | 'failed' | 'unknown' | 'needs_operator' | 'cancelled';
-export type StepStatus = 'pending' | 'running' | 'done' | 'failed';
+export const OPERATION_STATUSES = [
+  'planned', 'running', 'succeeded', 'failed', 'unknown', 'needs_operator', 'cancelled',
+] as const;
+export type OperationStatus = (typeof OPERATION_STATUSES)[number];
+export const STEP_STATUSES = ['pending', 'running', 'done', 'failed'] as const;
+export type StepStatus = (typeof STEP_STATUSES)[number];
 
 const ALLOWED: Record<OperationStatus, readonly OperationStatus[]> = {
   planned: ['running', 'cancelled'],

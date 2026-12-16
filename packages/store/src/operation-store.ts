@@ -1,5 +1,6 @@
 import {
   canTransition,
+  NotFoundError,
   ClusterBusyError,
   type NewOperation,
   type OperationRecord,
@@ -17,6 +18,13 @@ interface OperationRow {
   status: OperationStatus;
   requested_by: string;
   error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OperationView extends OperationRecord {
+  createdAt: string;
+  updatedAt: string;
 }
 
 export class SqliteOperationStore implements OperationStore {
@@ -43,21 +51,22 @@ export class SqliteOperationStore implements OperationStore {
   }
 
   get(id: string): OperationRecord {
-    return this.#write(() => {
-      const row = this.#row(id);
-      const steps = this.#db
-        .prepare('SELECT key, status FROM operation_steps WHERE operation_id = ? ORDER BY position')
-        .all(id) as { key: string; status: StepStatus }[];
-      return {
-        id: row.id,
-        clusterId: row.cluster_id,
-        type: row.type,
-        status: row.status,
-        requestedBy: row.requested_by,
-        error: row.error,
-        steps,
-      };
-    });
+    return this.#db.transaction(() => this.#record(this.#row(id)))();
+  }
+
+  /** For people: the operation with its times. */
+  view(id: string): OperationView {
+    return this.#db.transaction(() => this.#view(this.#row(id)))();
+  }
+
+  /** The newest operations first. */
+  list(limit: number): OperationView[] {
+    return this.#db.transaction(() => {
+      const rows = this.#db
+        .prepare('SELECT * FROM operations ORDER BY created_at DESC, rowid DESC LIMIT ?')
+        .all(limit) as OperationRow[];
+      return rows.map((row) => this.#view(row));
+    })();
   }
 
   setStatus(id: string, to: OperationStatus, error?: string): void {
@@ -139,11 +148,30 @@ export class SqliteOperationStore implements OperationStore {
     });
   }
 
+  #record(row: OperationRow): OperationRecord {
+    const steps = this.#db
+      .prepare('SELECT key, status FROM operation_steps WHERE operation_id = ? ORDER BY position')
+      .all(row.id) as { key: string; status: StepStatus }[];
+    return {
+      id: row.id,
+      clusterId: row.cluster_id,
+      type: row.type,
+      status: row.status,
+      requestedBy: row.requested_by,
+      error: row.error,
+      steps,
+    };
+  }
+
+  #view(row: OperationRow): OperationView {
+    return { ...this.#record(row), createdAt: row.created_at, updatedAt: row.updated_at };
+  }
+
   #row(id: string): OperationRow {
     const row = this.#db.prepare('SELECT * FROM operations WHERE id = ?').get(id) as
       | OperationRow
       | undefined;
-    if (!row) throw new Error(`Operation ${id} not found`);
+    if (!row) throw new NotFoundError(`Operation ${id} not found`);
     return row;
   }
 

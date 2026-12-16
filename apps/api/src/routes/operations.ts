@@ -1,0 +1,36 @@
+import { OPERATION_STATUSES, STEP_STATUSES } from '@dbpilot/core';
+import { SqliteOperationStore } from '@dbpilot/store';
+import { z } from 'zod';
+import { ANY_ROLE } from '../access.ts';
+import type { App, RouteDeps } from '../app.ts';
+
+const LIST_LIMIT = 50;
+
+const OperationView = z.object({
+  id: z.string(), clusterId: z.string(), type: z.string(), status: z.enum(OPERATION_STATUSES),
+  requestedBy: z.string(), error: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(),
+  steps: z.array(z.object({ key: z.string(), status: z.enum(STEP_STATUSES) })),
+});
+
+/** Reading only. Operations are started by the routes of the thing that they change. */
+export function operationRoutes(app: App, deps: RouteDeps): void {
+  const store = new SqliteOperationStore(deps.db);
+
+  app.get(
+    '/api/operations',
+    {
+      config: { access: ANY_ROLE },
+      schema: { response: { 200: z.object({ operations: z.array(OperationView) }) } },
+    },
+    async () => ({ operations: store.list(LIST_LIMIT) }),
+  );
+
+  app.get(
+    '/api/operations/:id',
+    {
+      config: { access: ANY_ROLE },
+      schema: { params: z.object({ id: z.string().max(100) }), response: { 200: OperationView } },
+    },
+    async (req) => store.view(req.params.id),
+  );
+}

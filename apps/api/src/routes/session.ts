@@ -231,6 +231,39 @@ export function sessionRoutes(app: App, deps: RouteDeps): void {
   );
 
   app.get(
+    '/api/state',
+    {
+      config: { access: 'public' },
+      schema: {
+        response: {
+          200: z.object({
+            step: z.enum(['setup', 'signed_out', 'enroll_2fa', 'verify_2fa', 'signed_in']),
+            user: z.object({ email: z.string(), role: z.enum(ROLES) }).nullable(),
+            /** Only an Owner learns this. */
+            hasRecoveryKey: z.boolean().nullable(),
+          }),
+        },
+      },
+    },
+    async (req) => {
+      const token = req.cookies[SESSION_COOKIE];
+      const session = token === undefined ? undefined : access.findSession(token, now());
+      if (!session) {
+        const step = access.hasUsers() ? ('signed_out' as const) : ('setup' as const);
+        return { step, user: null, hasRecoveryKey: null };
+      }
+      const { user, level } = session;
+      if (level === 'full') {
+        const hasRecoveryKey = user.role === 'owner' ? keys.hasRecoveryKey() : null;
+        return { step: 'signed_in' as const, user, hasRecoveryKey };
+      }
+      const { totpConfirmed } = access.getCredentials(user.id);
+      const step = totpConfirmed ? ('verify_2fa' as const) : ('enroll_2fa' as const);
+      return { step, user, hasRecoveryKey: null };
+    },
+  );
+
+  app.get(
     '/api/session',
     {
       config: { access: ANY_ROLE },

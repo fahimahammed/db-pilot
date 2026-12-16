@@ -8,6 +8,9 @@ import { type TestApp, testApp } from './testing.ts';
  */
 const ALLOWED: Record<string, string> = {
   'GET /api/health': '- p v o O tv to tO',
+  'GET /api/state': '- p v o O tv to tO',
+  'GET /api/operations': 'v o O tv to tO',
+  'GET /api/operations/:id': 'v o O tv to tO',
   'POST /api/setup': '- p v o O tv to tO',
   'POST /api/session': '- p v o O tv to tO',
   'POST /api/invites/accept': '- p v o O tv to tO',

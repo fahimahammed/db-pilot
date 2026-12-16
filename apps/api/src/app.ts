@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { ANY_ROLE, authorizer, refuseOtherSites } from './access.ts';
 import { HttpError } from './http-error.ts';
 import { adminRoutes } from './routes/admin.ts';
+import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
 
@@ -177,6 +178,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   sessionRoutes(app, routeDeps);
   adminRoutes(app, routeDeps);
   serverRoutes(app, routeDeps);
+  operationRoutes(app, routeDeps);
   deps.extraRoutes?.(app);
 
   await app.ready();

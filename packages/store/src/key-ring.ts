@@ -76,6 +76,10 @@ export class KeyRing {
     return decrypt(sealed, this.#dataKey, `secret:${context}`).toString('utf8');
   }
 
+  hasRecoveryKey(): boolean {
+    return readSlot(this.#db, 'recovery') !== undefined;
+  }
+
   /** Returns a new recovery key to keep offline. The previous one stops working. */
   createRecoveryKey(): string {
     const key = randomBytes(32);
