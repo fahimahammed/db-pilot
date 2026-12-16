@@ -50,7 +50,7 @@ Create both in the same VPC.
 |---|---|---|
 | 22 | My IP | Now |
 | 443 | My IP | Phase 4 |
-| 443 | `sg-db` | Phase 1, for metrics and logs |
+| 443 | `sg-db` | Phase 4, for metrics and logs |
 
 **`sg-db`, inbound:**
 
@@ -58,7 +58,6 @@ Create both in the same VPC.
 |---|---|---|
 | 22 | `sg-control` | Now |
 | 27017 | `sg-db` | Phase 3, for replication |
-| 27017 | `sg-control` | Phase 1 |
 | 27017 | Your test app's security group | Phase 1 |
 
 Leave outbound open. Never add `0.0.0.0/0` to an inbound rule.
@@ -124,6 +123,7 @@ Use the ED25519 line as the trusted value in step B4 of the setup guide. Copy it
 
 1. [Setup guide](./04-setup-guide.md), sections A to C.
 2. [Testing guide](./05-human-testing-guide.md), Part A on `db1`.
+3. For Part B, start with a fresh `db1`. When you create the database, enter the instance's **private** IPv4 address as the server's own address. If your app is outside the VPC, also enter an Elastic IP as the public address.
 
 ## Failure tests on EC2
 

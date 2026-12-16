@@ -39,7 +39,7 @@ Checks in the controller do not count here. The helper assumes that the caller m
 1. Add it to the fixed table with its own args struct. Decode with `DisallowUnknownFields`.
 2. Run programs with `exec.Command` and separate arguments. Never `sh -c`.
 3. Write files as: temporary file in the same root-owned folder, permissions, `fsync`, rename.
-4. Save a receipt by `operationId`, so `check()` in `operation-engine` can read the result after a lost connection.
+4. Save one receipt for each `op`, with the `operationId` and the SHA-256 of the args, so `check()` in `operation-engine` can read the result after a lost connection.
 5. The same `operationId` with different content is an error.
 
 Never add `run_script`, `exec`, `write_file` or similar general operations, not even for debugging or "temporarily".

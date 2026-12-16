@@ -5,7 +5,7 @@ How a person tests dbpilot by hand on real VPS servers. No Docker and no coding 
 | Part | What it tests | Servers | Status |
 |---|---|---|---|
 | **A** | Percona Server, Percona Backup and R2, without dbpilot | 1 | Usable today. Commands follow Percona's documentation, but **we have not run them yet** |
-| **B** | dbpilot, phase by phase | 1, 2, 3 or 4 | *Target*. Each test opens when its phase is built. Server counts are database servers, **plus one control VPS** |
+| **B** | dbpilot, phase by phase | 1, 2, 3 or 4 | B0 and B1 usable today, the rest is *target*. Each test opens when its phase is built. Server counts are database servers, **plus one control VPS** |
 
 **Rules**
 
@@ -244,7 +244,7 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ## Part B: Testing dbpilot
 
-*Target. Run each section after its phase is built. Run dbpilot on the control VPS. Server counts below do not include it.*
+*B0 and B1 are usable today, the rest is target. Run each section after its phase is built. Run dbpilot on the control VPS. Server counts below do not include it.*
 
 ### B0. Phase 0: servers · 1 VPS
 
@@ -260,17 +260,27 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ### B1. Phase 1: one node · 1 VPS
 
+*Usable today. Follow section E of the [setup guide](./04-setup-guide.md). These are the first runs on a real server, so a failure here is a useful result. Record the failed step and its message.*
+
 | # | Do this | Expect |
 |---|---|---|
 | 1.1 | Create a 1-node database | Healthy, and clearly labelled "not highly available" |
 | 1.2 | Connect from your allowed IP | Works |
 | 1.3 | Connect from a phone hotspot or another IP | Times out |
 | 1.4 | Connect without TLS | Refused |
-| 1.5 | Use a wrong password | Refused, and the password is in no log |
+| 1.5 | Use a wrong password, then run `sudo grep -c '<that password>' /var/log/mongodb/mongod.log` in the provider's console | Refused, and the count is 0 |
 | 1.6 | Use a user for `shop` to read another database | Refused |
-| 1.7 | Reboot the VPS | Database returns by itself |
+| 1.7 | Reboot the VPS | Database returns by itself, and 1.3 still times out |
 | 1.8 | Stop dbpilot halfway through an install, then start it | Resumes, or explains exactly what it needs |
-| 1.9 | Apply a firewall rule that blocks the control server | Undone automatically after 60 seconds |
+| 1.9 | Press **Test the firewall** | Everyone is locked out for about a minute, then the operation succeeds |
+| 1.10 | In the provider's console, as the `dbpilot` user: `sudo -n true` | Refused. dbpilot kept only its helper |
+| 1.11 | Press **Renew now** under Certificate while an application is connected | The application keeps working |
+| 1.12 | Change the number of connections | MongoDB restarts, and the application connects again |
+| 1.13 | Remove an allowed address while an application there is connected | Its open connection stops too |
+| 1.14 | Set up Cloudflare, use a DNS name, and connect with the `mongodb+srv` address | Works, and other records in the zone are unchanged |
+| 1.15 | Import a dump, and compare the number of documents | The same as in the old database |
+| 1.16 | Compare the numbers under **Now** with `top`, `df -h` and `free` on the server | About the same |
+| 1.17 | Delete the database | Nobody can connect, the DNS records are gone, and `/var/lib/mongodb` still has its files |
 
 ### B2. Phase 2: backup · 2 VPS
 

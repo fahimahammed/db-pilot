@@ -63,6 +63,8 @@ Order inside 1B matters: the firewall and login must be active **before** MongoD
 
 Firewall changes must undo themselves after 60 seconds unless dbpilot reconnects and confirms. This prevents locking yourself out of a VPS.
 
+Detailed plan: [Phase 1 build plan](./plans/2026-12-16-phase-1-single-node.md). Metrics show current values only. History and charts come with Phase 4.
+
 **Gate:** a test app connects from an allowed IP and is blocked from any other.
 
 ## Phase 2: Backup and recovery · needs 2 VPS

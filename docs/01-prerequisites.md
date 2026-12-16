@@ -87,12 +87,13 @@ Required on every database VPS:
 | From | To | Port | Why |
 |---|---|---|---|
 | Control server | Every database server | TCP 22 | SSH management |
-| Control server | Every database server | TCP 27017 | Health checks |
 | Database servers | Each other, private network | TCP 27017 | Replication |
 | Your application | Every database server | TCP 27017 | Database access |
 | Database servers | Internet | TCP 443 | Packages and backups |
-| Database servers | Control VPS | TCP 443 | Metrics and logs |
+| Control VPS | Internet | TCP 443 | Cloudflare DNS, and the build of dbpilot |
 | Your browser | Control VPS | TCP 443 | Console. Restrict to VPN or your IP |
+
+The control server reaches MongoDB through its SSH connection, so it needs no other port.
 
 Never open 27017 to `0.0.0.0/0`.
 
@@ -105,8 +106,8 @@ Never open 27017 to `0.0.0.0/0`.
 | Git and an SSH client | Any recent | ✅ | ✅ | Phase 0 |
 | Node.js | 26 LTS | ✅ for coding | ✅ | Phase 0 |
 | pnpm | 12 | ✅ for coding | ✅ | Phase 0 |
-| `mongosh` | 2.x | | ✅ | Phase 1 |
-| Go | Current stable release | ✅ for coding | | Phase 1, for the server helper |
+| `mongosh` | 2.x | ✅ for tests | | Phase 1 |
+| Go | 1.27 | | | `pnpm build` downloads it into the project folder. Install nothing |
 | Docker Engine | Current stable release | | ✅ | Phase 4, for the packaged release |
 
 Docker is **not** needed on your PC.

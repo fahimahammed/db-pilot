@@ -30,7 +30,7 @@ Pin every `percona-server-mongodb*` package to the same version and hold it. The
 - Always a replica set, even with one node. Backup needs it, and it can grow later.
 - `authorization: enabled`, plus member authentication, before any network address is added to `bindIp`.
 - `net.tls.mode: requireTLS`.
-- Transparent Huge Pages **enabled** for 8.0 and newer, because its memory allocator depends on them. Write `always` to `/sys/kernel/mm/transparent_hugepage/enabled` from a systemd oneshot unit ordered `Before=mongod.service`, and read it back after a reboot. Guides that disable it are for 7.0 and earlier.
+- Transparent Huge Pages **enabled** for 8.0 and newer, because its memory allocator depends on them. The Percona 8.0 package already does this when `mongod` starts, so dbpilot adds nothing. Read `/sys/kernel/mm/transparent_hugepage/enabled` back after a reboot. Guides that disable it are for 7.0 and earlier.
 - Change `mongod.conf` by parsing the YAML, never with `sed`.
 
 ## Users

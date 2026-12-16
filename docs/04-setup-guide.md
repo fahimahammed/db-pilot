@@ -7,8 +7,8 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | The console, servers and the API work from source. The rest is *target* |
-| E. Create your first database | *Target*, Phase 1 and 3 |
+| D. Run dbpilot on the control VPS | Works from source. The packaged release is *target* |
+| E. Create your first database | One node works, not yet tried on a real VPS. Three nodes are *target*, Phase 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.
 
@@ -83,7 +83,7 @@ sudo chmod 440 /etc/sudoers.d/dbpilot-lab
 sudo visudo -c
 ```
 
-> Full `sudo` is for the lab only. From slice 1A, dbpilot replaces it with permission to run just its own helper.
+> Keep the file name `dbpilot-lab`. When the database is ready, dbpilot removes this file, and the user can then run only dbpilot's own helper. Keep another way in, such as your provider's web console: the firewall then allows SSH only from the control VPS.
 
 **3. Test the login from the control VPS** before closing the old terminal:
 
@@ -127,7 +127,7 @@ ping -c 3 <DB2_PRIVATE_IP>
 
 ### While building: run from source
 
-*Works now for adding and checking servers. Tested with local SSH servers, not yet on a real VPS.*
+*Works now. Tested with simulated servers, not yet on a real VPS.*
 
 You write code on your PC and push it to Git. The control VPS pulls and runs it. If the repository is private, give the VPS a **read-only** deploy key.
 
@@ -156,9 +156,11 @@ State is stored in `~/.dbpilot` on the control VPS. Change this with `DBPILOT_DA
 *Works now. Tested on a Mac, not yet on a real VPS.*
 
 ```bash
-pnpm build    # the web console. Repeat after every update of the code
+pnpm build    # the web console and the server helper. Repeat after every update of the code
 pnpm start
 ```
+
+The first build downloads the Go compiler into `.tools/` in the project folder and checks its checksum. Nothing is installed on the system.
 
 The first start prints a **setup code**. Only someone who can read it can create the first owner, so do not share it. The console and the API listen on `127.0.0.1:3000` only. Only one controller can run at a time. After a crash, wait 30 seconds before you start it again.
 
@@ -216,19 +218,42 @@ Never run both at once.
 
 ## E. Create your first database
 
-*Target: one node after Phase 1, three nodes after Phase 3.*
+*One node works now, but was tested with a simulated server only. Use a throwaway server and fake data. There are no backups before Phase 2. Three nodes arrive in Phase 3.*
 
-1. Add your servers. Every preflight check must pass.
-2. Add the R2 storage.
-3. Choose **1 node** or **3 nodes**, and the MongoDB version.
-4. Review the plan and approve it.
-5. Create a database and user. Save the password, because it is shown once.
-6. Allow your app's IP address.
-7. Copy the connection string and connect:
+1. Add the server under **Servers** and check it. Every blocking check must pass.
+2. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address, which `ip -4 addr` shows on the server. If applications use another public address, as on AWS EC2, enter that too.
+3. Read what changes on the server, then create it. The operation page shows every step. The installation takes some minutes. You can close the page.
+4. If a step fails, read the reason, solve it, and press **Continue**. dbpilot checks every step again and repeats only what is missing.
+5. Run **Test the firewall** once before real use. It locks everyone out for about a minute, and proves that the server returns alone.
+6. Add a database user. The complete address with its password is shown **once**, so store it.
+7. Under **Who can connect**, allow the address of your application. Until then nobody can connect. Allow the same address in your provider's firewall.
+8. Download the CA file and connect:
 
 ```bash
-mongosh "mongodb+srv://<user>@<cluster>.db.example.com/<database>" --tlsCAFile ./dbpilot-ca.pem
+mongosh "<the address that you stored>" --tlsCAFile ./shop-ca.pem
 ```
+
+### Use a name in place of an IP address
+
+1. In Cloudflare, create an API token with **Zone: Read** and **DNS: Edit** for one zone only.
+2. Save the zone and the token under **DNS**. The token is stored encrypted.
+3. Open the database and choose **Use a DNS name**. dbpilot makes a new certificate, publishes the records and renames the member.
+4. Use the new `mongodb+srv://` address from the database page, with the same users and passwords.
+
+dbpilot changes only records that it created itself.
+
+### Import existing data
+
+1. Make a dump: `mongodump --uri "<old address>" --db <database> --archive=old.archive.gz --gzip`
+2. Copy it to the `imports` folder on the control VPS: `scp old.archive.gz dbpilot@<CONTROL_VPS_IP>:.dbpilot/imports/`
+3. On the database page, choose the file, the database in it, and the name of a new, empty database.
+4. Delete the file from the folder afterwards. dbpilot does not delete it, and it holds your data unencrypted.
+
+Users and passwords are not imported. Stop writes to the old database before the dump, because later changes are not copied.
+
+### Delete a database
+
+Type its name to confirm. MongoDB stops and the firewall closes. The data files stay in `/var/lib/mongodb`, and the server cannot hold another database until you install Ubuntu again. If the server is already gone, choose that option, so that dbpilot only forgets it.
 
 ## Common problems
 
@@ -240,4 +265,7 @@ mongosh "mongodb+srv://<user>@<cluster>.db.example.com/<database>" --tlsCAFile .
 | Connection times out | Provider firewall | Allow port 22 from the control VPS |
 | Kernel is 6.19 or newer | Updates installed a newer kernel | Return to 6.8 before installing MongoDB. [Steps for AWS](./08-aws-ec2-testing.md#step-3-fix-the-kernel-before-installing-mongodb) |
 | AVX check prints 0 | The VPS plan hides CPU features | Choose another plan or provider |
+| A creation fails with `ufw firewall is active` | Two firewalls would conflict | Run `sudo ufw disable`, then press Continue |
+| `The server helper is not built` | `pnpm build` was not run | Run it on the control VPS, then press Continue |
+| An application times out | Its address is not allowed | Allow it on the database page **and** in the provider's firewall |
 | R2 returns `SignatureDoesNotMatch` | Wrong secret or endpoint | Recreate the token and check the account ID |

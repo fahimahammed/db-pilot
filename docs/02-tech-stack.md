@@ -18,7 +18,7 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 | Logging | Pino | 10.4 | Structured, with redaction | |
 | Console | React, Vite, TanStack Query, Tailwind | 19.3, 8.4, 5.108, 4.3 | Mature and common | |
 | HTTPS | Caddy | 2.x | Automatic certificates | Nginx: manual certificates |
-| Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert | Pin in Phase 1 | Light enough for a small VPS | Prometheus with Loki: more memory and parts |
+| Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert | Pin in Phase 4 | Light enough for a small VPS | Prometheus with Loki: more memory and parts |
 | CLI | Commander | 15.1 | Common and small | |
 | Tests | Vitest, Playwright | 5.1, 1.66 | Fast unit tests and real browser tests. The test browser is kept in the project folder | |
 
@@ -31,9 +31,9 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 | Backup | Percona Backup for MongoDB | 2.17 (2.17.1 available) | The only tested backup path |
 | Migration | Percona ClusterSync | 1.x | Live copy into Percona Server |
 | Firewall | nftables | Ubuntu package | Built in. Uses default deny |
-| Metrics | `node_exporter`, Percona `mongodb_exporter`, `vmagent` | Pin in Phase 1 | Pushes out, so no extra open port |
-| Logs | Vector | Pin in Phase 1 | Filters secrets before sending |
-| Helper | Go static binary | Phase 1 | Fixed list of root operations |
+| Metrics | `node_exporter`, Percona `mongodb_exporter`, `vmagent` | Pin in Phase 4 | Pushes out, so no extra open port |
+| Logs | Vector | Pin in Phase 4 | Filters secrets before sending |
+| Helper | Go static binary, standard library only | Go 1.27.5 | Fixed list of root operations |
 
 ## How it runs on the control VPS
 
@@ -41,7 +41,7 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 |---|---|---|
 | dbpilot | From source with `pnpm` | Docker Compose release |
 | Console access | SSH tunnel from your PC | HTTPS through Caddy |
-| Metrics tools | Standalone programs, from Phase 1 | Included |
+| Metrics tools | None. dbpilot reads current values over SSH | Included |
 | State file | `~/.dbpilot/dbpilot.db` | `/var/lib/dbpilot/dbpilot.db` |
 
 MongoDB never runs in Docker. It always runs as a normal Ubuntu service on the database servers.
