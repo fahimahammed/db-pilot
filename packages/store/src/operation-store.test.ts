@@ -104,3 +104,9 @@ test('steps can change only while the operation is running', () => {
   expect(() => store.setStep('1', 'a', 'pending')).toThrow(/unknown/);
   expect(store.get('1').steps[0]?.status).toBe('running');
 });
+test('leaseHolder names only a live owner', () => {
+  expect(store.leaseHolder(0)).toBeUndefined();
+  store.acquireLease('A', 0, 30_000);
+  expect(store.leaseHolder(29_999)).toBe('A');
+  expect(store.leaseHolder(30_000)).toBeUndefined();
+});

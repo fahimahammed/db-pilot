@@ -7,13 +7,14 @@ export interface ServerRecord {
   host: string;
   port: number;
   username: string;
-  /** Where the private key is. Its content is never stored. */
-  keyPath: string;
+  /** Exactly one of these is set: a key file on this computer, or an encrypted key. */
+  keyPath: string | null;
+  keySealed: Buffer | null;
   /** The fingerprint a person confirmed. */
   hostKey: string;
 }
 
-const SELECT = `SELECT id, name, host, port, username, key_path AS keyPath, host_key AS hostKey
+const SELECT = `SELECT id, name, host, port, username, key_path AS keyPath, key_sealed AS keySealed, host_key AS hostKey
   FROM servers`;
 
 export class ServerStore {
@@ -27,8 +28,8 @@ export class ServerStore {
     try {
       this.#db
         .prepare(
-          `INSERT INTO servers (id, name, host, port, username, key_path, host_key, created_at)
-           VALUES (@id, @name, @host, @port, @username, @keyPath, @hostKey, @createdAt)`,
+          `INSERT INTO servers (id, name, host, port, username, key_path, key_sealed, host_key, created_at)
+           VALUES (@id, @name, @host, @port, @username, @keyPath, @keySealed, @hostKey, @createdAt)`,
         )
         .run({ ...s, createdAt: new Date().toISOString() });
     } catch (cause) {

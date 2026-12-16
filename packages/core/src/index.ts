@@ -3,3 +3,5 @@ export * from './ports.ts';
 export * from './redact.ts';
 export * from './runner.ts';
 export * from './preflight.ts';
+export * from './roles.ts';
+export * from './text.ts';

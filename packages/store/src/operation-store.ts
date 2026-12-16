@@ -126,6 +126,13 @@ export class SqliteOperationStore implements OperationStore {
     });
   }
 
+  leaseHolder(nowMs: number): string | undefined {
+    return this.#db
+      .prepare('SELECT owner FROM controller_lease WHERE expires_at > ?')
+      .pluck()
+      .get(nowMs) as string | undefined;
+  }
+
   releaseLease(owner: string): void {
     this.#write(() => {
       this.#db.prepare('DELETE FROM controller_lease WHERE owner = ?').run(owner);

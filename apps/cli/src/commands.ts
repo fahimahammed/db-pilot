@@ -6,6 +6,7 @@ import {
   evaluatePreflight,
   HostKeyMismatchError,
   type RemoteSession,
+  safeText,
 } from '@dbpilot/core';
 import type { SshTarget } from '@dbpilot/ssh';
 import type { ServerStore } from '@dbpilot/store';
@@ -53,7 +54,7 @@ export function serverAdd(deps: CliDeps, input: AddInput): Promise<number> {
 
     const session = await deps.openSsh({ host, port, username, privateKey }, hostKey);
     session.close();
-    deps.servers.add({ id: randomUUID(), name, host, port, username, keyPath, hostKey });
+    deps.servers.add({ id: randomUUID(), name, host, port, username, keyPath, keySealed: null, hostKey });
     deps.print(`Saved ${name}. Next: dbpilot server check ${name}`);
     return 0;
   });
@@ -69,6 +70,8 @@ export function serverList(deps: CliDeps): number {
 export function serverCheck(deps: CliDeps, name: string): Promise<number> {
   return reportErrors(deps, async () => {
     const { host, port, username, keyPath, hostKey } = deps.servers.getByName(name);
+    // Task 7 adds encrypted keys here.
+    if (keyPath === null) throw new Error(`Check ${name} through the API. Its key is encrypted.`);
     const privateKey = readPrivateKey(keyPath);
     const session = await deps.openSsh({ host, port, username, privateKey }, hostKey);
     try {
@@ -88,11 +91,6 @@ function readPrivateKey(path: string): string {
     throw new Error(`Other users can read ${path}. Run: chmod 600 ${path}`);
   }
   return readFileSync(path, 'utf8');
-}
-
-/** Servers can put text in errors. Control characters could rewrite what the user sees. */
-function safeText(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').slice(0, 1000);
 }
 
 async function reportErrors(deps: CliDeps, work: () => Promise<number>): Promise<number> {

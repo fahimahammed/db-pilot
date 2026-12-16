@@ -20,7 +20,7 @@ afterEach(() => {
 
 const server = (name: string): ServerRecord => ({
   id: `id-${name}`, name, host: '10.0.0.5', port: 22,
-  username: 'dbpilot', keyPath: '/keys/lab', hostKey: 'SHA256:abc',
+  username: 'dbpilot', keyPath: '/keys/lab', keySealed: null, hostKey: 'SHA256:abc',
 });
 
 test('returns a saved server unchanged', () => {
@@ -38,3 +38,13 @@ test('refuses a duplicate name and keeps the first server', () => {
 });
 test('a missing server is an error', () =>
   expect(() => servers.getByName('nope')).toThrow(/not found/));
+test('keeps an encrypted key', () => {
+  const sealed = { ...server('db1'), keyPath: null, keySealed: Buffer.from([1, 2, 3]) };
+  servers.add(sealed);
+  expect(servers.getByName('db1')).toEqual(sealed);
+});
+test.each([
+  { keyPath: null, keySealed: null },
+  { keyPath: '/keys/lab', keySealed: Buffer.from([1]) },
+])('needs exactly one kind of key: %o', (keys) =>
+  expect(() => servers.add({ ...server('db1'), ...keys })).toThrow(/CHECK/));

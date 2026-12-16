@@ -1,32 +1,9 @@
 import { chmodSync, closeSync, mkdirSync, openSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
+import { MIGRATIONS } from './migrations.ts';
 
 export type Database = BetterSqlite3.Database;
-
-/** Append only. Never edit a migration that has been released. */
-const MIGRATIONS: readonly string[] = [
-  `
-  CREATE TABLE servers (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, host TEXT NOT NULL, port INTEGER NOT NULL,
-    username TEXT NOT NULL, key_path TEXT NOT NULL, host_key TEXT NOT NULL, created_at TEXT NOT NULL
-  ) STRICT;
-  CREATE TABLE operations (
-    id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL,
-    requested_by TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-  ) STRICT;
-  CREATE UNIQUE INDEX one_active_operation ON operations (cluster_id)
-    WHERE status IN ('running', 'unknown', 'needs_operator');
-  CREATE TABLE operation_steps (
-    operation_id TEXT NOT NULL REFERENCES operations (id) ON DELETE CASCADE,
-    position INTEGER NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL,
-    PRIMARY KEY (operation_id, key)
-  ) STRICT;
-  CREATE TABLE controller_lease (
-    id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, expires_at INTEGER NOT NULL
-  ) STRICT;
-  `,
-];
 
 export function openDatabase(dataDir: string): Database {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -44,13 +21,28 @@ export function openDatabase(dataDir: string): Database {
   const db = new BetterSqlite3(file);
   try {
     db.pragma('busy_timeout = 5000');
-    db.pragma('journal_mode = WAL');
+    useWal(db);
     db.pragma('foreign_keys = ON');
     migrate(db);
     return db;
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+/** SQLite ignores busy_timeout when two processes switch a new file to WAL together. */
+function useWal(db: Database): void {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      db.pragma('journal_mode = WAL');
+      return;
+    } catch (error) {
+      const busy = error instanceof BetterSqlite3.SqliteError && error.code.startsWith('SQLITE_BUSY');
+      if (!busy || Date.now() > deadline) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
   }
 }
 
