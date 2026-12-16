@@ -26,7 +26,7 @@ interface Step {
 | Before `run()` | Step `running`, saved first | Call `run()` |
 | `run()` returns | Nothing yet | Call `check()`. Only `done` counts as success |
 | `check()` right after `run()` is `not_done` | Step and operation `failed` | Lock released. A person may retry |
-| `check()` right after `run()` is `unsure` | Operation `needs_operator` | Stop. A person decides |
+| `check()` right after `run()` is `unsure` | Operation `needs_operator`, step stays `running` | Stop. A person decides |
 | Connection lost or timeout | Operation `unknown`, step stays `running` | Wait for resume |
 | Resume, `check()` is `done` | Step `done` | Next step. Do **not** run again |
 | Resume, `not_done` | Step `pending` | Run it |

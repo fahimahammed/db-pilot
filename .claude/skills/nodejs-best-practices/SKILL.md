@@ -1,6 +1,6 @@
 ---
 name: nodejs-best-practices
-description: Use when writing Node.js runtime code in dbpilot such as the worker, startup and shutdown, SQLite access, timeouts, SSH sessions or parallel work across servers, or when seeing SQLITE_BUSY, hanging processes or leaked connections.
+description: Use when writing Node.js runtime code in dbpilot such as the worker, startup and shutdown, the controller lease, a second controller started by accident, database migrations, SQLite access or backup, timeouts, SSH sessions or parallel work across servers, or when seeing SQLITE_BUSY, hanging processes or leaked connections.
 ---
 
 # Node.js runtime in dbpilot
