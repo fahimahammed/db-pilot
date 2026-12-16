@@ -14,6 +14,7 @@ import {
 import { z } from 'zod';
 import { accessHook, ANY_ROLE } from './access.ts';
 import { HttpError } from './http-error.ts';
+import { adminRoutes } from './routes/admin.ts';
 import { sessionRoutes } from './routes/session.ts';
 
 export interface AppDeps {
@@ -31,6 +32,7 @@ export interface AppDeps {
   };
   /** For tests of the rules that apply to every route. */
   extraRoutes?: (app: App) => void;
+  onRoute?: (method: string, url: string) => void;
 }
 
 /** What every group of routes gets. */
@@ -69,6 +71,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (route.config?.access === undefined) {
       throw new Error(`Route ${String(route.method)} ${route.url} has no config.access`);
     }
+    for (const method of [route.method].flat()) deps.onRoute?.(method, route.url);
   });
   await app.register(cookie);
   await app.register(swagger, {
@@ -123,6 +126,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     app.swagger(),
   );
   sessionRoutes(app, routeDeps);
+  adminRoutes(app, routeDeps);
   deps.extraRoutes?.(app);
 
   await app.ready();
