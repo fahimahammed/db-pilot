@@ -45,6 +45,8 @@ Do [Part A of the testing guide](./05-human-testing-guide.md). It proves that Pe
 
 Detailed plan for 0A: [Phase 0A build plan](./plans/2026-12-16-phase-0a-foundation.md).
 
+Detailed plan for 0B: [Phase 0B build plan](./plans/2026-12-16-phase-0b-api-and-access.md).
+
 **Gate:** wrong host key refused, and the worker can be killed at any step and resumes safely.
 
 ## Phase 1: Single node · needs 1 VPS
