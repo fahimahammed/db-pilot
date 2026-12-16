@@ -23,6 +23,7 @@ export async function testApp(changes: Partial<AppDeps> = {}) {
     keys,
     setupCode: SETUP_CODE,
     publicUrl: null,
+    web: null,
     now: () => clock.now,
     logger: { level: 'trace', stream: { write: (line: string) => logs.push(line) } },
     ssh: {

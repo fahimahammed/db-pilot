@@ -18,6 +18,7 @@ import { adminRoutes } from './routes/admin.ts';
 import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
+import { addSecurityHeaders, assetRoutes, isPage, type WebFiles } from './web-files.ts';
 
 export interface AppDeps {
   db: Database;
@@ -26,6 +27,8 @@ export interface AppDeps {
   setupCode: string | null;
   /** The HTTPS address of a proxy on this computer, or null without one. */
   publicUrl: URL | null;
+  /** The built console, or null when there is none. */
+  web: WebFiles | null;
   now: () => number;
   logger: FastifyServerOptions['logger'];
   ssh: {
@@ -123,13 +126,15 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     stopping = true;
   });
   app.addHook('onSend', async (_req, reply) => {
-    reply.header('cache-control', 'no-store');
+    addSecurityHeaders(reply);
     if (stopping) reply.header('connection', 'close');
   });
 
-  app.setNotFoundHandler((_req, reply) =>
-    reply.code(404).send({ error: 'not_found', message: 'Not found' }),
-  );
+  const { web } = deps;
+  app.setNotFoundHandler((req, reply) => {
+    if (web && isPage(req)) return reply.type('text/html; charset=utf-8').send(web.page);
+    return reply.code(404).send({ error: 'not_found', message: 'Not found' });
+  });
   app.setErrorHandler((error, req, reply) => {
     const { status, code, message } = describeError(error);
     if (status >= 500) req.log.error({ err: error }, 'request failed');
@@ -179,6 +184,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   adminRoutes(app, routeDeps);
   serverRoutes(app, routeDeps);
   operationRoutes(app, routeDeps);
+  if (web) assetRoutes(app, web);
   deps.extraRoutes?.(app);
 
   await app.ready();

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ afterEach(async () => {
 const start = async (change: Partial<ControllerOptions> = {}) => {
   const controller = await startController({
     dataDir: join(dir, 'state'), masterKeyFile: join(dir, 'state', 'master.key'), port: 0,
-    publicUrl: null, logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
+    publicUrl: null, webDir: join(dir, 'web'), logger: false, print: (line) => printed.push(line), onLeaseLost: () => {},
     ...change,
   });
   running.push(controller);
@@ -109,4 +109,16 @@ test('a stop waits for a request that is still working', async () => {
   expect(new AuditStore(db).list({ limit: 1 })[0]).toMatchObject({ action: 'server.scan', result: 'failed' });
   db.close();
   silent.close();
+});
+
+test('says how to build the console when it is missing', async () => {
+  const controller = await start();
+  expect(printed.join('\n')).toContain('pnpm build');
+  await controller.stop();
+  mkdirSync(join(dir, 'web'));
+  writeFileSync(join(dir, 'web', 'index.html'), 'the page');
+  printed.length = 0;
+  const built = await start();
+  expect(printed.join('\n')).not.toContain('pnpm build');
+  expect(await (await fetch(built.url)).text()).toBe('the page');
 });

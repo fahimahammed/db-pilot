@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { openSsh, scanHostKey } from '@dbpilot/ssh';
 import { AccessStore, KeyRing, openDatabase, type Paths, SqliteOperationStore } from '@dbpilot/store';
 import { type AppDeps, buildApp } from './app.ts';
+import { loadWebFiles } from './web-files.ts';
 
 const LEASE_MS = 30_000;
 const RENEW_MS = 10_000;
@@ -13,6 +14,8 @@ const STOP_MS = 20_000;
 export interface ControllerOptions extends Paths {
   port: number;
   publicUrl: URL | null;
+  /** Folder of the built console. */
+  webDir: string;
   logger: AppDeps['logger'];
   print(line: string): void;
   /** Another controller may be running now. Stop at once. */
@@ -24,7 +27,7 @@ export interface Controller {
 }
 
 export async function startController(options: ControllerOptions): Promise<Controller> {
-  const { dataDir, masterKeyFile, port, publicUrl, logger, print, onLeaseLost } = options;
+  const { dataDir, masterKeyFile, port, publicUrl, webDir, logger, print, onLeaseLost } = options;
   const db = openDatabase(dataDir);
   const store = new SqliteOperationStore(db);
   // The random part keeps two processes apart, even when they have the same pid in two containers.
@@ -40,11 +43,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     const keys = KeyRing.open(db, masterKeyFile);
     const setupCode = new AccessStore(db).hasUsers() ? null : randomBytes(16).toString('hex');
+    const web = loadWebFiles(webDir);
     const app = await buildApp({
       db,
       keys,
       setupCode,
       publicUrl,
+      web,
       now: Date.now,
       logger,
       ssh: { scanHostKey, openSsh },
@@ -58,6 +63,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }, RENEW_MS);
 
     print(`dbpilot is running at ${url}`);
+    if (!web) print('The web console is not built, so only the API works. Build it with: pnpm build');
     if (setupCode) {
       print('No owner yet. Only someone who can read this can create the first owner.');
       print(`Setup code: ${setupCode}`);
