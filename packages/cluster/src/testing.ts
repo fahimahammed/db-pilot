@@ -167,7 +167,8 @@ export class FakeServer {
         const body = input.subarray(end + 1);
         if (body.length !== args['bytes']) return fail('only a part of the archive arrived');
         this.imported = String(body);
-        this.databases.set(String(args['to']), [{ name: 'orders' }]);
+        // Like mongorestore, it says nothing when the archive has no such database.
+        if (args['from'] === 'old') this.databases.set(String(args['to']), [{ name: 'orders' }]);
         return done();
       }
     }

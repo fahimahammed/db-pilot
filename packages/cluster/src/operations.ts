@@ -448,14 +448,18 @@ const readMark = async (t: Tools, m: Mongo): Promise<ImportMark | undefined> => 
   return (answer['cursor'] as { firstBatch: ImportMark[] }).firstBatch[0];
 };
 
+const hasCollections = async (m: Mongo, database: string): Promise<boolean> => {
+  const found = await m.command(database, { listCollections: 1, nameOnly: true });
+  return (found['cursor'] as { firstBatch: unknown[] }).firstBatch.length > 0;
+};
+
 /** The mark says that this operation may empty the database again, because it was empty before. */
 const reserveDatabase = (t: Tools): Step => ({
   key: 'check-target',
   run: () =>
     t.asAdmin(async (m) => {
       const to = t.text('to');
-      const found = await m.command(to, { listCollections: 1, nameOnly: true });
-      if ((found['cursor'] as { firstBatch: unknown[] }).firstBatch.length > 0) {
+      if (await hasCollections(m, to)) {
         throw new Error(`The database ${to} already has data. Import into a new one`);
       }
       await m.command('dbpilot', {
@@ -496,6 +500,17 @@ const restoreArchive = (t: Tools): Step => ({
   },
   check: async () =>
     ((await t.c.node.status()).receipts['mongodb.import']?.operationId === t.c.operationId ? 'done' : 'not_done'),
+});
+
+/** mongorestore calls it a success when the archive has no database with this name. */
+const checkImported = (t: Tools): Step => ({
+  key: 'check-data',
+  run: async () => {
+    if (!(await t.asAdmin((m) => hasCollections(m, t.text('to'))))) {
+      throw new Error(`The file has no data of a database named ${t.text('from')}. Nothing was imported`);
+    }
+  },
+  check: async () => ((await t.asAdmin((m) => hasCollections(m, t.text('to')))) ? 'done' : 'not_done'),
 });
 
 const userExists = async (m: Mongo, username: string): Promise<boolean> =>
@@ -565,7 +580,7 @@ export const PLANS = {
     dropUser(t, 'delete-user', t.text('username')),
     local('finish', () => t.clusters.removeUser(t.cluster.id, t.text('username'))),
   ],
-  import: (t) => [reserveDatabase(t), restoreArchive(t), dropUser(t, 'remove-import-user', IMPORTER)],
+  import: (t) => [reserveDatabase(t), restoreArchive(t), dropUser(t, 'remove-import-user', IMPORTER), checkImported(t)],
   delete: (t) => [
     removeRecords(t),
     onlyWithHelper(t, helperStep(t, 'stop-mongodb', 'mongodb.retire', {}, 5 * MINUTE)),

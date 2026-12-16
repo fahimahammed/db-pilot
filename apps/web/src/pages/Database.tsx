@@ -363,7 +363,7 @@ function Settings({ database }: { database: Database }) {
       <Action title="Certificate" label="Renew now" path={`${apiPath(name)}/certificate`}
         text={`Valid until ${time(certificateExpiresAt)}. dbpilot renews it 30 days earlier, without a restart.`} />
       <Action title="Firewall test" label="Test the firewall" path={`${apiPath(name)}/firewall-test`}
-        text="Locks dbpilot and all new connections out for about a minute, and proves that the server undoes this alone. Do this before real use, not during it." />
+        text="Locks dbpilot and every application out for about a minute, and proves that the server undoes this alone. Do this before real use, not during it." />
     </Card>
   );
 }

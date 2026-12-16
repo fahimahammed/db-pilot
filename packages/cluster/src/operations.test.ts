@@ -431,6 +431,15 @@ describe('import', () => {
     expect(server.databases.get('shop')).toEqual([{ name: 'orders' }]);
   });
 
+  test('a database that is not in the file is an error, also when continued', async () => {
+    const id = await create();
+    const result = await start(id, 'import', { ...PARAMS, from: 'typo' });
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('no data of a database named typo') });
+    worker.resume(result.id);
+    expect((await work(result.id)).status).toBe('failed');
+    expect(server.users.has('dbpilot-import')).toBe(false);
+  });
+
   test('a changed file is refused', async () => {
     const id = await create();
     writeFileSync(join(dir, 'imports', 'old.archive'), 'other archive');
