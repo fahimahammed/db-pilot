@@ -1,0 +1,150 @@
+import { ConflictError, NotFoundError, type RemoteSession } from '@dbpilot/core';
+import type { SshTarget } from '@dbpilot/ssh';
+import { AccessStore, AuditStore, type Database, type KeyRing, type NewAuditEvent } from '@dbpilot/store';
+import cookie from '@fastify/cookie';
+import swagger from '@fastify/swagger';
+import fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { accessHook, ANY_ROLE } from './access.ts';
+import { HttpError } from './http-error.ts';
+import { sessionRoutes } from './routes/session.ts';
+
+export interface AppDeps {
+  db: Database;
+  keys: KeyRing;
+  /** Needed to create the first owner. Null when dbpilot is already set up. */
+  setupCode: string | null;
+  /** True when people reach the API over HTTPS. */
+  secureCookies: boolean;
+  now: () => number;
+  logger: FastifyServerOptions['logger'];
+  ssh: {
+    scanHostKey(t: { host: string; port: number }): Promise<string>;
+    openSsh(t: SshTarget, expectedFingerprint: string): Promise<RemoteSession>;
+  };
+  /** For tests of the rules that apply to every route. */
+  extraRoutes?: (app: App) => void;
+}
+
+/** What every group of routes gets. */
+export interface RouteDeps extends AppDeps {
+  access: AccessStore;
+  audit: AuditStore;
+  /** Makes a change and its audit record in one transaction. */
+  change<T>(req: FastifyRequest, event: ChangeEvent, work: () => T): T;
+}
+export type ChangeEvent = Pick<NewAuditEvent, 'action' | 'target'> & {
+  /** Only for routes where nobody is signed in yet. */
+  actor?: { id?: string; email: string };
+};
+
+function createFastify(logger: FastifyServerOptions['logger']) {
+  return fastify({
+    ...(logger !== undefined && { logger }),
+    bodyLimit: 64 * 1024,
+    exposeHeadRoutes: false,
+    forceCloseConnections: true,
+  }).withTypeProvider<ZodTypeProvider>();
+}
+export type App = ReturnType<typeof createFastify>;
+
+export async function buildApp(deps: AppDeps): Promise<App> {
+  const { db, now } = deps;
+  const access = new AccessStore(db);
+  const audit = new AuditStore(db);
+  const app = createFastify(deps.logger);
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.removeContentTypeParser('text/plain');
+
+  app.addHook('onRoute', (route) => {
+    if (route.config?.access === undefined) {
+      throw new Error(`Route ${String(route.method)} ${route.url} has no config.access`);
+    }
+  });
+  await app.register(cookie);
+  await app.register(swagger, {
+    openapi: { info: { title: 'dbpilot', version: '0' } },
+    transform: jsonSchemaTransform,
+  });
+
+  app.decorateRequest('actorOrNull', null);
+  app.decorateRequest('sessionToken', null);
+  app.addHook('onRequest', accessHook(access, audit, now));
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('cache-control', 'no-store');
+  });
+
+  app.setNotFoundHandler((_req, reply) =>
+    reply.code(404).send({ error: 'not_found', message: 'Not found' }),
+  );
+  app.setErrorHandler((error, req, reply) => {
+    const { status, code, message } = describeError(error);
+    if (status >= 500) req.log.error({ err: error }, 'request failed');
+    return reply.code(status).send({ error: code, message });
+  });
+
+  const routeDeps: RouteDeps = {
+    ...deps,
+    access,
+    audit,
+    change: (req, { action, target, actor }, work) =>
+      db
+        .transaction(() => {
+          const result = work();
+          audit.record({
+            actor: actor?.email ?? req.actorOrNull?.email ?? 'unknown',
+            actorId: actor?.id ?? req.actorOrNull?.id,
+            tokenId: req.actorOrNull?.tokenId,
+            ip: req.ip,
+            action,
+            target,
+            result: 'ok',
+          });
+          return result;
+        })
+        .immediate(),
+  };
+
+  app.get(
+    '/api/health',
+    { config: { access: 'public' }, schema: { response: { 200: z.object({ ok: z.boolean() }) } } },
+    async () => ({ ok: true }),
+  );
+  app.get('/api/openapi.json', { config: { access: ANY_ROLE }, schema: { hide: true } }, async () =>
+    app.swagger(),
+  );
+  sessionRoutes(app, routeDeps);
+  deps.extraRoutes?.(app);
+
+  await app.ready();
+  return app;
+}
+
+function describeError(error: unknown): { status: number; code: string; message: string } {
+  if (error instanceof HttpError) {
+    return { status: error.statusCode, code: error.code, message: error.message };
+  }
+  if (error instanceof ConflictError) return { status: 409, code: 'conflict', message: error.message };
+  if (error instanceof NotFoundError) return { status: 404, code: 'not_found', message: error.message };
+  if (hasZodFastifySchemaValidationErrors(error)) {
+    // Say which field is wrong, but not what was sent: it may be a password.
+    const message = error.validation
+      .map((v) => `${v.instancePath.replace(/^\//, '').replaceAll('/', '.') || 'body'}: ${v.message}`)
+      .join('. ');
+    return { status: 400, code: 'bad_input', message };
+  }
+  const status = (error as { statusCode?: unknown }).statusCode;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    return { status, code: 'bad_request', message: 'The request is not valid' };
+  }
+  return { status: 500, code: 'internal', message: 'Something went wrong. The controller log has details' };
+}
