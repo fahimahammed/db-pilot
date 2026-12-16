@@ -12,3 +12,6 @@ command.sh
 implementation-plan/
 # Idea MVP experiments
 idea-mvp/
+# Browser for tests and its results
+.browsers/
+test-results/

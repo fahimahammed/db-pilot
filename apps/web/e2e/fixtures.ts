@@ -1,0 +1,165 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import AxeBuilder from '@axe-core/playwright';
+import type { Role } from '@dbpilot/core';
+import { AccessStore, AuditStore, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
+import { test as base, expect, type Page } from '@playwright/test';
+import ssh2 from 'ssh2';
+import { type Controller, startController } from '../../api/src/controller.ts';
+
+export { expect };
+const HOUR = 3_600_000;
+
+/** A real controller on its own database, and direct access to that database. */
+async function startControl(dir: string) {
+  const dataDir = join(dir, 'state');
+  const printed: string[] = [];
+  const start = (port: number): Promise<Controller> =>
+    startController({
+      dataDir, masterKeyFile: join(dir, 'master.key'), port, publicUrl: null, logger: false,
+      webDir: fileURLToPath(new URL('../dist', import.meta.url)),
+      print: (line) => printed.push(line), onLeaseLost: () => {},
+    });
+  let controller = await start(0);
+  const { url } = controller;
+  const db = openDatabase(dataDir);
+  const access = new AccessStore(db);
+  return {
+    url,
+    access,
+    audit: new AuditStore(db),
+    servers: new ServerStore(db),
+    operations: new SqliteOperationStore(db),
+    setupCode: () => /Setup code: (\S+)/.exec(printed.join('\n'))?.[1] ?? '',
+    /** A ready user and a session cookie in the browser, without the sign-in pages. */
+    async signIn(page: Page, role: Role, email = `${role}@example.com`) {
+      const { id } = access.findByEmail(email) ?? access.createUser({ email, role });
+      access.setPassword(id, 'unusable');
+      access.confirmTotp(id, 0);
+      const value = access.createSession(id, 'full', Date.now(), HOUR);
+      await page.context().addCookies([{ name: 'dbpilot_session', value, url, httpOnly: true, sameSite: 'Strict' }]);
+      return { id, email };
+    },
+    stop: () => controller.stop(),
+    async restart() {
+      controller = await start(Number(new URL(url).port));
+    },
+    async close() {
+      await controller.stop();
+      db.close();
+    },
+  };
+}
+export type Control = Awaited<ReturnType<typeof startControl>>;
+
+function newKey() {
+  // ssh2 makes a malformed key about once in 400 times.
+  for (;;) {
+    const pair = ssh2.utils.generateKeyPairSync('ed25519');
+    if (!(ssh2.utils.parseKey(pair.private) instanceof Error)) return pair;
+  }
+}
+
+const READY: Record<string, string> = {
+  'cat /etc/os-release': 'ID=ubuntu\nVERSION_ID="24.04"\n',
+  'uname -m': 'x86_64\n',
+  'uname -r': '6.8.0-50-generic\n',
+  'ls -1 /boot': 'vmlinuz-6.8.0-50-generic\n',
+  'grep -c -w avx /proc/cpuinfo': '2\n',
+  'cat /proc/meminfo': 'MemTotal: 4194304 kB\n',
+  'df -PT -BM /var/lib/mongodb 2>/dev/null || df -PT -BM /var/lib':
+    'h\n/dev/vdb1 xfs 51200M 10240M 40960M 20% /var/lib\n',
+  'timedatectl show -p NTPSynchronized --value': 'yes\n',
+};
+
+/** A real SSH server that answers the preflight questions of a suitable Ubuntu server. */
+async function startSsh() {
+  const user = newKey();
+  const answers = { ...READY };
+  let logins = 0;
+  let server: InstanceType<typeof ssh2.Server>;
+  const listen = async (port: number) => {
+    server = new ssh2.Server({ hostKeys: [newKey().private] }, (client) => {
+      client.on('error', () => {});
+      client.on('authentication', (ctx) => {
+        const key = Buffer.from(user.public.split(' ')[1] ?? '', 'base64');
+        if (ctx.method === 'publickey' && ctx.key.data.equals(key)) {
+          if (ctx.signature) logins++;
+          ctx.accept();
+        } else ctx.reject(['publickey']);
+      });
+      client.on('session', (accept) =>
+        accept().on('exec', (ok, _no, info) => {
+          const channel = ok();
+          channel.write(answers[info.command] ?? '');
+          channel.exit(info.command === 'command -v mongod' ? 1 : 0);
+          channel.end();
+        }));
+    });
+    await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
+    return (server.address() as AddressInfo).port;
+  };
+  const port = await listen(0);
+  const close = () => new Promise<void>((done) => server.close(() => done()));
+  return {
+    port,
+    answers,
+    privateKey: user.private,
+    logins: () => logins,
+    /** The same address, but another server. */
+    async replace() {
+      await close();
+      await listen(port);
+    },
+    close,
+  };
+}
+export type Ssh = Awaited<ReturnType<typeof startSsh>>;
+
+export const test = base.extend<{ control: Control; ssh: Ssh; noBrowserErrors: void }>({
+  control: async ({}, use) => {
+    const dir = mkdtempSync(join(tmpdir(), 'dbpilot-e2e-'));
+    const control = await startControl(dir);
+    await use(control);
+    await control.close();
+    rmSync(dir, { recursive: true, force: true });
+  },
+  ssh: async ({}, use) => {
+    const ssh = await startSsh();
+    await use(ssh);
+    await ssh.close();
+  },
+  noBrowserErrors: [
+    async ({ page }, use) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      page.on('console', (message) => {
+        // The browser itself logs refused requests. Those are expected in some tests.
+        const { type, text } = { type: message.type(), text: message.text() };
+        if (type === 'error' && !text.startsWith('Failed to load resource')) problems.push(text);
+      });
+      await use();
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+/** WCAG 2.2 AA checks that a program can do, in light and dark, and no sideways scrolling at 320 px. */
+export async function expectAccessible(page: Page): Promise<void> {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+      .analyze();
+    expect(violations.map((v) => `${colorScheme}: ${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`)).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  if (size) await page.setViewportSize(size);
+}

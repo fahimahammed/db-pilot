@@ -5,12 +5,16 @@
   "packageManager": "pnpm@12.18.0",
   "engines": { "node": ">=26 <27" },
   "scripts": {
+    "build": "pnpm --filter @dbpilot/web build",
     "test": "vitest run",
-    "typecheck": "tsc -p .",
+    "test:e2e": "pnpm build && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test",
+    "browser:install": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright install --only-shell chromium",
+    "typecheck": "tsc -p . && tsc -p apps/web",
     "dbpilot": "node apps/cli/src/main.ts",
     "start": "node apps/api/src/main.ts"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
