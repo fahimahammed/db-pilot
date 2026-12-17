@@ -81,7 +81,12 @@ export function upkeepRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wor
     async (req) => {
       const { password, ...rest } = req.body;
       const old = alerts.mail();
-      const passwordSealed = password === undefined || password === ''
+      const keeps = password === undefined || password === '';
+      // A saved password goes only to the server and user it was entered for.
+      if (keeps && rest.username !== '' && old?.passwordSealed && (old.host !== rest.host || old.username !== rest.username)) {
+        throw new HttpError(422, 'password_needed', 'Enter the password again for a new mail server or user');
+      }
+      const passwordSealed = keeps
         ? (rest.username === '' ? null : (old?.passwordSealed ?? null))
         : keys.seal(password, secretContext.mail);
       change(req, { action: 'alerts.mail', target: rest.host }, () => alerts.saveMail({ ...rest, passwordSealed }));
@@ -154,7 +159,7 @@ export function upkeepRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wor
       return {
         version: current,
         // A request is open until its result is there.
-        requested: typeof requested?.version === 'string' && (!result.success || result.data.version !== requested.version || result.data.at === 0)
+        requested: typeof requested?.version === 'string' && (!result.success || result.data.version !== requested.version)
           ? requested.version : null,
         result: result.success ? result.data : null,
       };

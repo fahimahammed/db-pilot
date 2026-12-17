@@ -129,6 +129,23 @@ describe('self-update', () => {
     expect(readFileSync(db(), 'utf8')).toBe('the data of 1.2.0');
   });
 
+  test('when the new version cannot even be started, the old one is put back too', async () => {
+    publish('1.3.0');
+    const start = deps.systemctl;
+    let starts = 0;
+    deps.systemctl = async (...args) => {
+      if (args[0] === 'start' && ++starts === 1) {
+        calls.push(args.join(' '));
+        throw new Error('Job for dbpilot.service failed');
+      }
+      await start(...args);
+    };
+    expect(await runUpdate(deps, '1.3.0', 'x')).toMatchObject({ ok: false, error: expect.stringContaining('Job for dbpilot.service failed') });
+    expect(readlinkSync(join(opt(), 'current'))).toBe('releases/1.2.0');
+    expect(calls.at(-1)).toBe('start dbpilot.service');
+    expect(running).toBe('1.2.0');
+  });
+
   test('a database file that is a link is copied and put back as a link, never written through', async () => {
     const outside = join(work, 'outside');
     writeFileSync(outside, 'not dbpilot');

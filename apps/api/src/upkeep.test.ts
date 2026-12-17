@@ -73,6 +73,15 @@ describe('alerts', () => {
     expect(JSON.stringify(t.audit.list({ limit: 20 }))).not.toContain('smtp-password-123');
   });
 
+  test('the saved password is never sent to another mail server', async () => {
+    await call('PUT', '/api/alerts/mail', MAIL);
+    expect(await call('PUT', '/api/alerts/mail', { ...MAIL, host: 'smtp.other.example', password: '' })).toMatchObject({
+      status: 422, body: { message: 'Enter the password again for a new mail server or user' },
+    });
+    expect(await call('PUT', '/api/alerts/mail', { ...MAIL, username: 'someone', password: '' })).toMatchObject({ status: 422 });
+    expect((await call('PUT', '/api/alerts/mail', { ...MAIL, host: 'smtp.other.example' })).status).toBe(200);
+  });
+
   test.each([
     [{ host: 'localhost' }], [{ host: '127.0.0.1' }], [{ host: '169.254.169.254' }], [{ recipients: [] }], [{ sender: 'nope' }],
     [{ host: 'a b' }], [{ extra: 1 }],

@@ -191,18 +191,24 @@ export async function runUpdate(deps: UpdaterDeps, version: string, by: string):
       await deps.systemctl('start', 'dbpilot.service');
       throw error;
     }
-    pointAt(opt, version);
-    await deps.systemctl('start', 'dbpilot.service');
-    if (await waitForVersion(deps, version)) {
-      prune(opt, version);
-      rmSync(download, { recursive: true, force: true });
-      return result();
+    let why = `${version} did not answer within ${Math.round(deps.healthWaitMs / 1000)} seconds`;
+    try {
+      pointAt(opt, version);
+      await deps.systemctl('start', 'dbpilot.service');
+      if (await waitForVersion(deps, version)) {
+        prune(opt, version);
+        rmSync(download, { recursive: true, force: true });
+        return result();
+      }
+    } catch (error) {
+      why = `${version} did not start: ${error instanceof Error ? error.message : String(error)}`;
     }
-    await deps.systemctl('stop', 'dbpilot.service');
+    // Whatever went wrong after the stop, the old version and its database come back.
+    await deps.systemctl('stop', 'dbpilot.service').catch(() => {});
     await restoreDatabase(data, backup);
     pointAt(opt, from);
     await deps.systemctl('start', 'dbpilot.service');
-    return result(`${version} did not answer within ${Math.round(deps.healthWaitMs / 1000)} seconds. dbpilot ${from} runs again, with the database from before the update`);
+    return result(`${why}. dbpilot ${from} runs again, with the database from before the update`);
   } catch (error) {
     return result(error instanceof Error ? error.message : String(error));
   } finally {
