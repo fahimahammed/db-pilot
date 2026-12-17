@@ -8,3 +8,4 @@ export * from './server-key.ts';
 export * from './paths.ts';
 export * from './cluster-store.ts';
 export * from './backup-store.ts';
+export * from './alert-store.ts';

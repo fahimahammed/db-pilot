@@ -110,3 +110,17 @@ test('leaseHolder names only a live owner', () => {
   expect(store.leaseHolder(29_999)).toBe('A');
   expect(store.leaseHolder(30_000)).toBeUndefined();
 });
+
+test('every change of an operation is an event, and events can be searched', () => {
+  const store = new SqliteOperationStore(db);
+  store.create({ id: 'e1', clusterId: 'c9', type: 'update', requestedBy: 'x', stepKeys: ['install', 'restart'] });
+  store.setStatus('e1', 'running');
+  store.setStep('e1', 'install', 'running');
+  store.setStep('e1', 'install', 'done');
+  store.setStatus('e1', 'failed', 'n2 does not answer');
+  expect(store.events('e1').map((e) => e.message)).toEqual([
+    'Planned', 'Running', 'Step install: running', 'Step install: done', 'Failed: n2 does not answer',
+  ]);
+  expect(store.searchEvents({ contains: 'N2 DOES', limit: 10 })).toMatchObject([{ operationId: 'e1', type: 'update', clusterId: 'c9', message: 'Failed: n2 does not answer' }]);
+  expect(store.searchEvents({ contains: '%', limit: 10 })).toEqual([]);
+});

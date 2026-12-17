@@ -147,4 +147,29 @@ export const MIGRATIONS: readonly string[] = [
     at INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (cluster_id, term)
   ) STRICT;
   `,
+  `
+  -- One row each. Secrets are sealed by the key ring.
+  CREATE TABLE mail_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1), host TEXT NOT NULL, port INTEGER NOT NULL,
+    security TEXT NOT NULL CHECK (security IN ('tls', 'starttls')), username TEXT NOT NULL, password_sealed BLOB,
+    sender TEXT NOT NULL, recipients TEXT NOT NULL, last_error TEXT
+  ) STRICT;
+  CREATE TABLE heartbeat_settings (id INTEGER PRIMARY KEY CHECK (id = 1), url_sealed BLOB NOT NULL, host TEXT NOT NULL) STRICT;
+  -- A problem stays open while it is seen. An event is closed when it is saved. Emails are sent from here.
+  CREATE TABLE alerts (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL, cluster_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('problem', 'event')),
+    text TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, sent_at INTEGER, closed_sent_at INTEGER
+  ) STRICT;
+  CREATE UNIQUE INDEX one_open_alert ON alerts (key) WHERE closed_at IS NULL;
+  CREATE UNIQUE INDEX one_event ON alerts (key) WHERE kind = 'event';
+  CREATE TABLE maintenance (
+    cluster_id TEXT PRIMARY KEY REFERENCES clusters (id), weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23), auto INTEGER NOT NULL, allow_downtime INTEGER NOT NULL,
+    not_before INTEGER, last_run_at INTEGER
+  ) STRICT;
+  CREATE TABLE operation_events (
+    operation_id TEXT NOT NULL REFERENCES operations (id) ON DELETE CASCADE, at INTEGER NOT NULL, message TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX events_by_operation ON operation_events (operation_id);
+  `,
 ];

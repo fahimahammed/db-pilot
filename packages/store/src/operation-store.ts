@@ -53,6 +53,7 @@ export class SqliteOperationStore implements OperationStore {
         "INSERT INTO operation_steps (operation_id, position, key, status) VALUES (?, ?, ?, 'pending')",
       );
       op.stepKeys.forEach((key, position) => addStep.run(op.id, position, key));
+      this.#event(op.id, 'Planned');
     });
   }
 
@@ -122,6 +123,8 @@ export class SqliteOperationStore implements OperationStore {
              secret_sealed = CASE WHEN @to IN ('succeeded', 'cancelled') THEN NULL ELSE secret_sealed END WHERE id = @id`,
           )
           .run({ to, error: to === 'running' ? null : (error ?? row.error), now: new Date().toISOString(), id });
+        const label = to.charAt(0).toUpperCase() + to.slice(1).replace('_', ' ');
+        this.#event(id, to === 'running' || !error ? label : `${label}: ${error}`);
       } catch (cause) {
         // The index one_active_operation is the cluster lock.
         if (cause instanceof BetterSqlite3.SqliteError && cause.code === 'SQLITE_CONSTRAINT_UNIQUE') {
@@ -145,20 +148,40 @@ export class SqliteOperationStore implements OperationStore {
         .prepare('UPDATE operation_steps SET status = ? WHERE operation_id = ? AND key = ?')
         .run(status, id, key);
       if (changes === 0) throw new Error(`Step ${key} of operation ${id} not found`);
+      this.#event(id, `Step ${key}: ${status}`);
     });
+  }
+
+  /** What happened to one operation, oldest first. Times in milliseconds. */
+  events(operationId: string): { at: number; message: string }[] {
+    return this.#db.prepare('SELECT at, message FROM operation_events WHERE operation_id = ? ORDER BY rowid')
+      .all(operationId) as { at: number; message: string }[];
+  }
+
+  /** Newest first. `contains` is plain text, without wildcards, and ignores case. */
+  searchEvents({ contains, clusterId, limit }: { contains: string; clusterId?: string; limit: number }) {
+    const pattern = `%${contains.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.#db.prepare(`SELECT e.operation_id AS operationId, o.type, o.cluster_id AS clusterId, e.at, e.message
+      FROM operation_events e JOIN operations o ON o.id = e.operation_id
+      WHERE e.message LIKE ? ESCAPE '\\' AND (? IS NULL OR o.cluster_id = ?) ORDER BY e.rowid DESC LIMIT ?`)
+      .all(pattern, clusterId ?? null, clusterId ?? null, limit) as
+      { operationId: string; type: string; clusterId: string; at: number; message: string }[];
+  }
+
+  #event(operationId: string, message: string): void {
+    this.#db.prepare('INSERT INTO operation_events (operation_id, at, message) VALUES (?, ?, ?)').run(operationId, Date.now(), message);
   }
 
   /** Call only while holding the controller lease, or it interrupts another controller's work. */
   markInterrupted(): string[] {
-    return this.#write(
-      () =>
-        this.#db
-          .prepare(
-            "UPDATE operations SET status = 'unknown', updated_at = ? WHERE status = 'running' RETURNING id",
-          )
-          .pluck()
-          .all(new Date().toISOString()) as string[],
-    );
+    return this.#write(() => {
+      const ids = this.#db
+        .prepare("UPDATE operations SET status = 'unknown', updated_at = ? WHERE status = 'running' RETURNING id")
+        .pluck()
+        .all(new Date().toISOString()) as string[];
+      for (const id of ids) this.#event(id, 'Unknown: the controller stopped during a step');
+      return ids;
+    });
   }
 
   /** Takes the lease, or renews it for the same owner. */

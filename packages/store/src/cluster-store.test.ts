@@ -115,3 +115,14 @@ test('an election is saved once', () => {
   store.saveElection({ ...election, term: 6, primary: 'n1', at: 500 });
   expect(store.elections('c1', 10).map((e) => [e.term, e.primary, e.seenAt])).toEqual([[6, 'n1', 200], [4, 'n2', 200]]);
 });
+
+test('a maintenance window is saved, and a database without one has none', () => {
+  add('c1', 'shop', 's1');
+  expect(store.maintenance('c1')).toBeUndefined();
+  const window = { clusterId: 'c1', weekday: 2, hour: 3, auto: true, allowDowntime: false, notBefore: null, lastRunAt: null };
+  store.setMaintenance(window);
+  store.setMaintenance({ ...window, hour: 4 });
+  expect(store.maintenance('c1')).toEqual({ ...window, hour: 4 });
+  store.markMaintenanceRun('c1', 123);
+  expect(store.maintenance('c1')?.lastRunAt).toBe(123);
+});

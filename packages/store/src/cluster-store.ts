@@ -70,6 +70,20 @@ export interface AccessRule {
   resolvedAt: string | null;
   state: ItemState;
 }
+/** When dbpilot may update MongoDB by itself. Times in UTC. */
+export interface Maintenance {
+  clusterId: string;
+  /** 0 is Sunday. */
+  weekday: number;
+  hour: number;
+  auto: boolean;
+  /** With one server, an update stops the database for some seconds. */
+  allowDowntime: boolean;
+  /** No automatic update before this time, in milliseconds. */
+  notBefore: number | null;
+  /** When the window was last used, also when the update was skipped. */
+  lastRunAt: number | null;
+}
 export interface DnsSettings {
   zone: string;
   zoneId: string;
@@ -297,6 +311,25 @@ export class ClusterStore {
     return this.#db
       .prepare('SELECT zone, zone_id AS zoneId, token_sealed AS tokenSealed FROM dns_settings')
       .get() as DnsSettings | undefined;
+  }
+
+  maintenance(clusterId: string): Maintenance | undefined {
+    const row = this.#db.prepare(`SELECT cluster_id AS clusterId, weekday, hour, auto, allow_downtime AS allowDowntime,
+      not_before AS notBefore, last_run_at AS lastRunAt FROM maintenance WHERE cluster_id = ?`).get(clusterId) as
+      (Omit<Maintenance, 'auto' | 'allowDowntime'> & { auto: number; allowDowntime: number }) | undefined;
+    return row && { ...row, auto: row.auto === 1, allowDowntime: row.allowDowntime === 1 };
+  }
+
+  setMaintenance(m: Maintenance): void {
+    this.#db.prepare(`INSERT INTO maintenance (cluster_id, weekday, hour, auto, allow_downtime, not_before, last_run_at)
+      VALUES (@clusterId, @weekday, @hour, @auto, @allowDowntime, @notBefore, @lastRunAt)
+      ON CONFLICT (cluster_id) DO UPDATE SET weekday = excluded.weekday, hour = excluded.hour, auto = excluded.auto,
+        allow_downtime = excluded.allow_downtime, not_before = excluded.not_before`)
+      .run({ ...m, auto: m.auto ? 1 : 0, allowDowntime: m.allowDowntime ? 1 : 0 });
+  }
+
+  markMaintenanceRun(clusterId: string, at: number): void {
+    this.#db.prepare('UPDATE maintenance SET last_run_at = ? WHERE cluster_id = ?').run(at, clusterId);
   }
 
   saveDns(s: DnsSettings): void {
