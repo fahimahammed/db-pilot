@@ -62,11 +62,14 @@ export const UserContext = createContext<NonNullable<State['user']>>({ email: ''
 export const useUser = () => useContext(UserContext);
 
 /** Reads from the API. The answers are kept for each user, so nobody sees those of another user. */
-export function useRead<T>(path: string, pollMs: (data: T | undefined) => number | false = () => false) {
+export function useRead<T>(
+  path: string, pollMs: (data: T | undefined) => number | false = () => false, { enabled = true }: { enabled?: boolean } = {},
+) {
   const { email, role } = useUser();
   const query = useQuery({
     queryKey: ['read', email, role, path],
     queryFn: () => request<T>('GET', path),
+    enabled,
     refetchInterval: ({ state }) => {
       if (state.error) return isOutage(state.error) ? RETRY_MS : false;
       return pollMs(state.data);

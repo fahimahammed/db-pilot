@@ -7,6 +7,7 @@ import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, FocusNote, 
 import { bytes, duration } from '../units.ts';
 import { BackupCard } from './Backups.tsx';
 import { DatabaseBadge, operationPath } from './Databases.tsx';
+import { Updates } from './Updates.tsx';
 import { levelText, Members, Recover } from './Members.tsx';
 
 const apiPath = (name: string): string => `/api/clusters/${encodeURIComponent(name)}`;
@@ -31,6 +32,7 @@ export function DatabasePage({ name }: { name: string }) {
           {ready && <Users database={data} canChange={canChange} />}
           {ready && <AccessRules database={data} canChange={canChange} />}
           {canChange && <Settings database={data} />}
+          {canChange && <Updates database={data} />}
           {canChange && <Import name={name} />}
           {role === 'owner' && <Delete key={String(data.backups?.state)} name={name} canBackUp={data.backups?.state === 'ready'} />}
         </>

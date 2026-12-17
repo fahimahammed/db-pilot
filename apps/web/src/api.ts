@@ -84,6 +84,9 @@ export interface Database extends DatabaseSummary {
   members: Member[];
   /** The newest failovers and switchovers, newest first. Times in milliseconds. */
   elections: { primary: string; at: number; seenAt: number }[];
+  /** The newest tested patch, or null when the database runs it. */
+  updateAvailable: string | null;
+  maintenance: Maintenance;
   latestOperation: { id: string; type: string; status: OperationStatus } | null;
   users: DatabaseUser[];
   rules: AccessRule[];
@@ -111,6 +114,31 @@ export interface Member {
   cpuPercent: number | null;
 }
 /** In seconds since 1970. */
+export interface Alert {
+  key: string;
+  clusterId: string | null;
+  kind: 'problem' | 'event';
+  text: string;
+  openedAt: number;
+  closedAt: number | null;
+}
+export interface Alerts {
+  open: Alert[];
+  recent: Alert[];
+  mail: {
+    host: string; port: number; security: 'tls' | 'starttls'; username: string; hasPassword: boolean; sender: string;
+    recipients: string[]; error: string | null;
+  } | null;
+  heartbeat: { host: string | null; lastAt: number | null; error: string | null };
+}
+export interface Maintenance {
+  weekday: number;
+  hour: number;
+  auto: boolean;
+  allowDowntime: boolean;
+  notBefore: number | null;
+  lastRunAt: number | null;
+}
 export interface Range {
   from: number;
   to: number;
@@ -201,7 +229,7 @@ const READ_TIMEOUT_MS = 10_000;
 const WORK_TIMEOUT_MS = 180_000;
 
 export async function request<T>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: object,
 ): Promise<T> {
