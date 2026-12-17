@@ -65,7 +65,7 @@ state:
 
 # Stop early with a clear message when the AWS profile is missing
 creds:
-	@$(AWS) sts get-caller-identity --query Arn --output text >/dev/null 2>&1 || { echo "ERROR: AWS profile $(AWS_PROFILE) not found or invalid. Run: make aws-bootstrap aws-user"; exit 1; }
+	@$(AWS) sts get-caller-identity --query Arn --output text >/dev/null 2>&1 || { echo "ERROR: the AWS key of profile $(AWS_PROFILE) is missing or expired (keys of a lab session rotate)."; echo "Get your current key, then run: make aws-bootstrap aws-use-bootstrap   (or aws-user if your account may create IAM users)"; exit 1; }
 
 # 1) Log in with your bootstrap key (root or admin user), interactive
 aws-bootstrap:

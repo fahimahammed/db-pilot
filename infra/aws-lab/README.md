@@ -1,145 +1,410 @@
 # AWS lab for dbpilot
 
-Pulumi (Python) code for **4 EC2 servers with one SSH key**: `control`, `db1`, `db2` and `db3`. Same layout as `idea-mvp/db-house/pulumi`. It follows [docs/08-aws-ec2-testing.md](../../docs/08-aws-ec2-testing.md).
+Create **4 test servers on AWS** with a few commands: one `control` server for dbpilot and three database servers, `db1`, `db2` and `db3`. All four use **one SSH key**. The code is Pulumi (Python), driven by `make`, so you never type a long command.
 
-> Not run against AWS yet. Read the `pulumi preview` before `pulumi up`.
+Follow the steps in order, from A to Z. Every command says where to run it. Run all of them in this folder:
 
-## What it creates
+```bash
+cd ~/Projects/dbpilot/infra/aws-lab
+```
 
-- A VPC, an internet gateway, a route table and 4 public subnets, each server in its own subnet.
-- 4 Ubuntu 24.04 x86_64 servers (`t3.medium`, 40 GB encrypted disk, IMDSv2). The AMI is looked up, so any region works.
-- **One key pair, `dbpilot-lab`, for all four servers.** Only the public key goes to AWS.
-- `sg-control`: SSH, 80 and 443 from your IP only. `sg-db`: SSH and 27017 from `sg-control`, 27017 between database servers.
-- An Elastic IP on `control`.
+> Servers cost money while they run, about **US$0.17 per hour** for all four, plus disks and the Elastic IP. The last step (Z) deletes everything.
 
-SSH and MongoDB are never open to the internet. `my_ip` must be one `/32` address.
+## What you will have at the end
 
-Four `t3.medium` servers cost roughly US$0.17 per hour in total, plus disks and the Elastic IP. Run `make destroy` when you finish.
+| Server | Job |
+|---|---|
+| `control` | Runs the dbpilot console. Has a fixed public address (Elastic IP) |
+| `db1`, `db2`, `db3` | Run MongoDB. No public access, reached through `control` |
 
-## Nothing is installed globally
+Also created: a VPC with 4 subnets, an internet gateway, 2 security groups (firewalls) and one SSH key pair named `dbpilot-lab`. SSH and MongoDB are never open to the internet. Only ports 80 and 443 of `control` are, and only if you choose so (step H).
+
+Everything stays inside the project folder. Nothing is installed globally:
 
 | What | Where |
-| --- | --- |
+|---|---|
 | Python packages and the AWS CLI | `venv/` |
 | Pulumi | `../../.tools/pulumi` |
-| AWS credentials and config | `.aws/` |
-| Pulumi state | `.state/` |
+| AWS keys | `.aws/` |
+| Pulumi state (what exists in AWS) | `.state/` |
 
-All of these are git-ignored (except `.tools`, which is ignored at the project level). The Makefile sets `PATH`, the AWS file locations and the Pulumi backend itself, so you do not need any `export` lines.
+## Words you will see
 
-## Quick start
+- **Pulumi:** the tool that creates the servers from code. `make up` runs it.
+- **Stack:** one copy of the lab. This lab uses one stack called `dev`.
+- **Security group:** the firewall AWS puts around a server.
+- **Elastic IP:** a fixed public address that does not change when you stop the server.
+- **Private IP:** a server's address inside AWS. Servers talk to each other with it.
+- **Jump host:** `control`. You reach the database servers by going through it.
 
-Run everything from this folder: `cd infra/aws-lab`.
+## A. What you need
 
-```bash
-make help                 # all commands
-make setup                # venv, Python packages, AWS CLI, Pulumi
-make aws-bootstrap        # log in with a root or admin access key (see below)
-make aws-user             # create the EC2-only IAM user, save profile dbpilot-lab
-make check                # versions and AWS identity
-make aws-bootstrap-delete # delete the bootstrap key
-make key                  # SSH key ~/.ssh/dbpilot-lab (one key for all servers)
-make config               # stack, public_key, my_ip, region
-make preview              # read it, nothing changes
-make up                   # create the servers (type "yes")
-make status               # stack, outputs, running instances
-make ssh                  # SSH to the control server
-make destroy              # delete everything
-```
+- A Mac or Linux computer with `python3` (3.9 or newer), `curl`, `git` and `ssh`. Check:
 
-### The one step that is not a command
+  ```bash
+  python3 --version
+  git --version
+  ```
 
-Create the AWS account at <https://aws.amazon.com> (email, card, phone, free Basic support plan). Then create one **access key** for the root user or an admin user: **Console > your name > Security credentials > Create access key**. You paste it into `make aws-bootstrap`, which uses it once to create a smaller user. Delete it afterwards with `make aws-bootstrap-delete`.
+- An AWS account with a card.
+- This repository on your computer.
+- A domain you can edit, such as `dbpilot.example.com`, if you want HTTPS for the dbpilot console.
 
-## Make targets
+## B. Get an AWS access key (the only step in the browser)
 
-| Command | What it does |
-| --- | --- |
-| `make setup` | Creates `venv/`, installs `requirements.txt` and `awscli`, installs Pulumi into `.tools`, creates `.aws/` and `.state/`. |
-| `make aws-bootstrap` | `aws configure --profile bootstrap` (interactive), then prints who you are. |
-| `make aws-user` | Creates IAM user `dbpilot-lab-pulumi` with `AmazonEC2FullAccess`, creates its access key and saves it as profile `dbpilot-lab`. Safe to run again. |
-| `make aws-bootstrap-delete` | Deletes the bootstrap access key in AWS and removes the profile from `.aws/`. |
-| `make key` | Creates `~/.ssh/dbpilot-lab` (ed25519) if it does not exist. |
-| `make config` | Creates stack `dev`, sets `public_key`, `my_ip` (your current IP as `/32`) and `aws:region`. Run it again if your IP changes, then `make up`. |
-| `make check` | Prints the Python, AWS CLI and Pulumi versions, the AWS identity and the Pulumi login. |
-| `make preview` / `make up` | `pulumi preview` / `pulumi up`. |
-| `make status` | `pulumi stack`, `pulumi stack output` and a table of EC2 instances. |
-| `make outputs` | `pulumi stack output`. |
-| `make ssh` | SSH to `control` as `ubuntu`. |
-| `make destroy` | `pulumi destroy`, then lists leftover instances and Elastic IPs (both must be empty). |
-| `make clean` | Removes `venv/` and caches. Keeps `.state/` and `.aws/`. |
-| `make clean-all` | `destroy`, then `clean`, then removes the stack and `.state/`. |
+1. Sign in to the [AWS console](https://console.aws.amazon.com).
+2. Click your name (top right), then **Security credentials**, then **Create access key**.
+3. Choose **Command Line Interface (CLI)**, finish, and copy the **access key ID** and the **secret access key**. The secret is shown once.
 
-Options go after the command: `make up AWS_REGION=us-east-1 KEY=~/.ssh/other STACK=dev AWS_PROFILE=dbpilot-lab`. The default region is `ap-southeast-1`.
+Use an IAM user with EC2 and VPC permissions if you can, not the root user.
 
-More settings (not set by default):
+## C. Install the tools
+
+Run on your computer:
 
 ```bash
-make config                                       # first
-pulumi config set instance_type t3.small          # default t3.medium
-pulumi config set open_web_to_internet true       # a real domain needs 80 and 443 open for the certificate
+make help
+make setup
+make check
 ```
 
-The `pulumi` and `aws` commands work in this folder only through `make`. To run them by hand, open a shell with the same settings:
+`make help` lists every command. `make setup` creates `venv/`, installs Pulumi and the AWS CLI, and makes the `.aws/` and `.state/` folders. It takes a minute or two.
+
+✅ **You should see** at the end of `make setup`: `Done. Next: make aws-bootstrap aws-user key config`.
+
+## D. Log in to AWS
+
+```bash
+make aws-bootstrap
+```
+
+It asks four questions. Paste the key from step B and answer the rest:
+
+```
+AWS Access Key ID:      <paste>
+AWS Secret Access Key:  <paste>
+Default region name:    ap-southeast-1
+Default output format:  json
+```
+
+✅ **You should see** your user's `Arn`, such as `arn:aws:iam::123456789012:user/you`.
+
+Already ran a plain `aws configure` once? Then run `make aws-import` instead. It copies that login into the project.
+
+## E. Save the login for Pulumi
+
+Choose **one**:
+
+```bash
+make aws-user               # creates a small IAM user with only EC2 rights (best)
+make aws-use-bootstrap      # uses your own key instead
+```
+
+Some companies and schools block creating IAM users. Then `make aws-user` stops with `AccessDenied ... explicit deny in a service control policy`. That is not your mistake. Run `make aws-use-bootstrap` instead.
+
+Check it worked:
+
+```bash
+make check
+```
+
+✅ **You should see** the versions of Python, the AWS CLI and Pulumi, and your user in `Arn`.
+
+If you used `make aws-user`, delete the first key now. If you used `make aws-use-bootstrap`, **do not** run this, because it is your only key:
+
+```bash
+make aws-bootstrap-delete
+```
+
+## F. Create the SSH key
+
+```bash
+make key
+```
+
+This makes `~/.ssh/dbpilot-lab` (private) and `~/.ssh/dbpilot-lab.pub` (public) once. All four servers use it. If the key exists, it does nothing.
+
+## G. Create the stack and settings
+
+```bash
+make config
+```
+
+It creates the stack `dev` and sets your public key, **your current IP** (so only you can SSH in) and the region. The last line shows the settings.
+
+> `make config` writes your IP and key into `Pulumi.dev.yaml`. Do not commit that file with your own values.
+
+## H. Open the web ports (only if you use a domain)
+
+A real domain needs ports 80 and 443 open to the internet, because Let's Encrypt must reach the server to give it a certificate. Skip this step if you only test over SSH.
+
+```bash
+make open-web
+```
+
+## I. Check the vCPU limit (new accounts)
+
+Four `t3.medium` use 8 vCPUs, and a new account can have a lower limit. Check before you build:
 
 ```bash
 make shell
+aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query 'Quota.Value'
+exit
 ```
 
-## Check the vCPU limit
-
-Four `t3.medium` use 8 vCPUs, and a new account can have a lower limit. Check it before `make up`, while the bootstrap key still exists:
+It must print `8.0` or more. If it is lower, ask for more:
 
 ```bash
-./venv/bin/aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A \
-  --query 'Quota.Value' --profile bootstrap     # must be 8 or more
-./venv/bin/aws service-quotas request-service-quota-increase --service-code ec2 \
-  --quota-code L-1216C47A --desired-value 16 --profile bootstrap
+make shell
+aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 16
+exit
 ```
 
-Needs `AWS_CONFIG_FILE=$PWD/.aws/config AWS_SHARED_CREDENTIALS_FILE=$PWD/.aws/credentials` in front, or use `make shell`. If you see `VcpuLimitExceeded` later, request the increase or use a smaller `instance_type`.
+If the quota commands say `AccessDenied`, skip this step. If `make up` later fails with `VcpuLimitExceeded`, come back here or use a smaller type: `make set K=instance_type V=t3.small`.
 
-## Connect
+## J. Preview, then create
+
+```bash
+make preview
+```
+
+It lists what will be created and changes nothing. Read it. ✅ **You should see** about `29 to create`.
+
+```bash
+make up
+```
+
+Type `yes` when asked. It takes 3 to 5 minutes.
 
 ```bash
 make outputs
-make ssh
-make ssh-config && ssh -F .ssh_config db1   # a database server (db1, db2, db3)
+make status
 ```
 
-The first time, SSH asks you to trust the fingerprint. Type `yes`.
+`make outputs` prints the addresses. Write down `control_public_ip` and the `db1`, `db2`, `db3` **private** IPs. `make status` must show 4 running servers.
 
-Give dbpilot the **private** IPs (`db1_private_ip` and so on). Then fix the kernel on each database server ([step 3](../../docs/08-aws-ec2-testing.md#step-3-fix-the-kernel-before-installing-mongodb)) and copy the fingerprints ([step 4](../../docs/08-aws-ec2-testing.md#step-4-get-the-trusted-fingerprints)).
+## K. Allow SSH from your current IP
 
-## Prepare the database servers for dbpilot
-
-After `make up`, install dbpilot on `control` and add the servers by following the [root README](../../README.md). These commands do the lab-specific parts. Run them on your Mac, in this folder:
+Your home or office IP can change (a new Wi-Fi, a hotspot, or a provider that rotates addresses). The firewall allows only the IP you had at step G. If SSH ever says `Operation timed out`, run:
 
 ```bash
-make ssh-config            # writes .ssh_config: ssh -F .ssh_config control|db1|db2|db3
-make servers               # key on control + user dbpilot on db1, db2, db3, then tests READY
-./fix-kernel.sh db1        # AWS now gives kernel 7.0; MongoDB needs 6.8. Also db2, db3
+make my-ip
 ```
 
-Plain `ssh -i KEY -J ...` sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. Use `ssh -F .ssh_config db1` instead.
+It sets your current IP and runs `pulumi up`. The preview must show only one rule changing (`control-ssh`). Type `yes`. Do this whenever SSH stops working.
 
-In dbpilot use the user `dbpilot`, the key `/var/lib/dbpilot/.ssh/dbpilot_lab` and the **private** IPs from `make outputs`. Read each fingerprint from AWS:
+## L. Make SSH easy
+
+The database servers have no public address, so you must reach them through `control`. This command writes a small config so you can just type the server's name:
+
+```bash
+make ssh-config
+```
+
+Test all four servers:
+
+```bash
+for n in control db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'hostname; uname -r'; done
+```
+
+✅ **You should see** four host names and the kernel `7.0.0-...-aws` for each. The first time, SSH may say it added the host to known hosts. That is fine.
+
+Do not use `ssh -i KEY -J ...`. It sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. Use `ssh -F .ssh_config <name>`.
+
+## M. Let dbpilot's key open the database servers
+
+```bash
+make servers
+```
+
+This one command:
+
+1. creates dbpilot's own key on `control` (`/var/lib/dbpilot/.ssh/dbpilot_lab`, the private key never leaves it),
+2. creates the user `dbpilot` on `db1`, `db2` and `db3` and lets that key in,
+3. tests the login from `control`.
+
+✅ **You should see** `READY` three times. It is safe to run again.
+
+## N. Fix the kernel on the database servers
+
+AWS now gives kernel 7.0, and MongoDB warns that it can crash on kernels 6.19 to 7.0.13. Move the database servers to 6.8, one at a time:
+
+```bash
+./fix-kernel.sh db1
+./fix-kernel.sh db2
+./fix-kernel.sh db3
+```
+
+Each run installs the 6.8 AWS kernel, removes the 7.0 one, reboots the server and waits up to 5 minutes for it to return. Use it only on new, empty servers.
+
+Check:
+
+```bash
+for n in db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'uname -r'; done
+```
+
+✅ **You should see** `6.8.0-...-aws` for all three. If a server does not come back, terminate it in the AWS console, run `make up` to create it again, then repeat steps L, M and N for it.
+
+## O. Get the trusted fingerprints
+
+dbpilot shows each server's fingerprint and asks you to confirm it. AWS prints the real one in the server's log:
 
 ```bash
 make shell
-aws ec2 get-console-output --instance-id $(pulumi stack output db1_id) --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519
+for n in db1 db2 db3; do
+  echo "== $n"
+  aws ec2 get-console-output --instance-id $(pulumi stack output ${n}_id) --latest --output text \
+    | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519
+done
+exit
 ```
 
-If SSH to `control` times out, your own IP changed and the firewall allows only the old one: run `make config`, then `make up`.
+Write down the three `ED25519` lines. A kernel reboot does not change them.
 
-## Delete it
+## P. Point your domain at the control server
+
+At your DNS provider, create or change the `A` record for `dbpilot.example.com` to `control_public_ip`. Check:
 
 ```bash
-make destroy              # type "yes"; both leftover lists must be empty
-make clean-all            # optional: also removes venv, the stack and .state
+dig +short dbpilot.example.com
 ```
 
-To remove the Pulumi IAM user too, run this with an admin profile (not with the user you are deleting):
+It must print that IP. A rebuilt lab gets a new IP, so change the record again each time.
+
+## Q. Install dbpilot on the control server
+
+Log in to the control server:
+
+```bash
+ssh -F .ssh_config control
+```
+
+Then follow [section 3 of the main README](../../README.md#3-install-dbpilot-on-the-control-server) (skip 3.2, the lab did it). In short, on the control server:
+
+```bash
+v=0.1.3
+curl -fLO "https://github.com/fahimahammed/db-pilot/releases/download/v$v/install.sh"
+sudo sh install.sh --domain dbpilot.example.com "$v"
+```
+
+Copy the **setup code** it prints, then leave the server:
+
+```bash
+exit
+```
+
+## R. Create the owner in the browser
+
+Open `https://dbpilot.example.com/`, enter the setup code, your email and a password, scan the QR code, store the backup codes and create the recovery key. Details: [README section 3.4](../../README.md#34-create-the-first-owner).
+
+If the browser shows `ERR_SSL_PROTOCOL_ERROR`, wait two minutes for the certificate, check step H was done, then hard-refresh.
+
+## S. Add the database servers in dbpilot
+
+In the console choose **Servers**, then **Add a server**, once for each:
+
+| Name | Address | User | Key |
+|---|---|---|---|
+| `db1` | the `db1_private_ip` | `dbpilot` | `/var/lib/dbpilot/.ssh/dbpilot_lab` |
+| `db2` | the `db2_private_ip` | `dbpilot` | same |
+| `db3` | the `db3_private_ip` | `dbpilot` | same |
+
+Always use the **private** IPs. Accept each fingerprint **only** if it matches step O. Then press **Check**. Details: [README section 5](../../README.md#5-add-the-servers-to-dbpilot).
+
+## T. Create a database
+
+In the console choose **Databases**, then **Create database**. For one node pick `db1`. For three nodes choose **Three servers, highly available**. Enter the server's **private** IPv4 address as its own address. Follow [README section 6](../../README.md#6-create-and-use-a-database).
+
+## U. Look at the lab at any time
+
+```bash
+make status               # stack, outputs and running servers
+make outputs              # addresses only
+make ssh                  # log in to control
+```
+
+## V. Come back later
+
+Open a new terminal and go to this folder. The Makefile sets everything else, so just run commands:
+
+```bash
+cd ~/Projects/dbpilot/infra/aws-lab
+make check
+```
+
+If SSH times out, run `make my-ip` (step K).
+
+## W. Change a setting
+
+```bash
+make set K=instance_type V=t3.small       # a smaller server type
+make set K=aws:region V=us-east-1         # another region (before the first make up)
+make preview
+make up
+```
+
+To run `pulumi` or `aws` commands by hand, open a shell that already has the right settings:
+
+```bash
+make shell
+```
+
+## X. Use another region or profile
+
+Options go after the command:
+
+```bash
+make up AWS_REGION=us-east-1 AWS_PROFILE=dbpilot-lab KEY=~/.ssh/other STACK=dev
+```
+
+## Y. All commands
+
+| Command | What it does |
+|---|---|
+| `make setup` | Creates `venv/`, installs Python packages, the AWS CLI and Pulumi, and makes `.aws/` and `.state/` |
+| `make aws-bootstrap` | Logs in to AWS with your access key (asks questions) |
+| `make aws-import` | Copies your plain `aws configure` login into the project |
+| `make aws-user` | Creates a small IAM user with EC2 rights and saves it as profile `dbpilot-lab` |
+| `make aws-use-bootstrap` | Uses your own key as profile `dbpilot-lab` (when IAM users are blocked) |
+| `make aws-bootstrap-delete` | Deletes the first key from AWS and from `.aws/` |
+| `make key` | Creates `~/.ssh/dbpilot-lab` if missing |
+| `make config` | Creates stack `dev`, sets public key, your IP and region |
+| `make set K=name V=value` | Sets one Pulumi setting |
+| `make open-web` | Opens ports 80 and 443 to the internet |
+| `make my-ip` | Allows your current IP for SSH (one rule changes) |
+| `make check` | Shows versions and who you are in AWS |
+| `make preview` | Shows what would change. Changes nothing |
+| `make up` | Creates or updates the servers (asks `yes`) |
+| `make status` | Shows the stack and running servers |
+| `make outputs` | Shows the addresses |
+| `make ssh-config` | Writes `.ssh_config` with the names `control`, `db1`, `db2`, `db3` |
+| `make servers` | Key on `control` and user `dbpilot` on `db1`, `db2`, `db3`, then `READY` test |
+| `make ssh` | Logs in to `control` |
+| `make shell` | Opens a shell with the lab's settings |
+| `make destroy` | Deletes everything in AWS, then lists leftovers (must be empty) |
+| `make clean` | Removes `venv/` and caches. Keeps `.state/` and `.aws/` |
+| `make clean-all` | `destroy`, then `clean`, then removes the stack and `.state/` |
+| `./fix-kernel.sh db1` | Moves a database server to kernel 6.8 and reboots it |
+
+## Z. Delete everything
+
+When you finish, delete the lab so it stops costing money:
+
+```bash
+make destroy
+```
+
+Type `yes`. ✅ **You should see** `29 deleted`, then the two leftover lists printed empty (instances and Elastic IPs).
+
+To also remove the local files (the tools, the stack and its state):
+
+```bash
+make clean-all
+```
+
+Stopping the servers is not enough for a long break. Disks and the Elastic IP are still charged. Do not delete `.state/` while servers exist. Without it Pulumi cannot delete them, and you must delete them by hand in the AWS console.
+
+If you made the small IAM user in step E, remove it with an admin login (not with the user you are deleting):
 
 ```bash
 for k in $(aws iam list-access-keys --user-name dbpilot-lab-pulumi --query 'AccessKeyMetadata[].AccessKeyId' --output text); do
@@ -148,20 +413,23 @@ aws iam detach-user-policy --user-name dbpilot-lab-pulumi --policy-arn arn:aws:i
 aws iam delete-user --user-name dbpilot-lab-pulumi
 ```
 
-Do not delete `.state/` while servers exist. Without it Pulumi cannot destroy them, and you must delete them by hand in the AWS console.
+## If something goes wrong
 
-## Troubleshooting
-
-| Problem | Fix |
-| --- | --- |
-| `unable to open state directory ... .state` | `make state` (also done by `make setup`, `config`, `check`, `preview`). |
-| `The config profile (dbpilot-lab) could not be found` | Run `make aws-bootstrap`, then `make aws-user`. |
-| `The config profile (bootstrap) could not be found` | You already deleted it. Run `make aws-bootstrap` again if you need it. |
-| `InvalidClientTokenId` / `no valid credential sources` | `make check`. Redo `make aws-bootstrap aws-user`. |
-| `UnauthorizedOperation` | `aws iam list-attached-user-policies --user-name dbpilot-lab-pulumi` must show `AmazonEC2FullAccess`. |
-| `VcpuLimitExceeded` | See "Check the vCPU limit". |
+| What you see | What to do |
+|---|---|
+| `Operation timed out` on SSH | Your IP changed. Run `make my-ip` (step K) |
+| `The config profile (dbpilot-lab) could not be found` | Redo steps D and E |
+| `AccessDenied ... service control policy` on `make aws-user` | Run `make aws-use-bootstrap` instead (step E) |
+| `InvalidClientTokenId` or `no valid credential sources` | `make check`. Redo steps D and E |
+| `UnauthorizedOperation` | Your AWS user needs EC2 and VPC permissions |
+| `VcpuLimitExceeded` | Step I, or `make set K=instance_type V=t3.small` |
+| `unable to open state directory` | `make state`, or run `make setup` |
 | `missing required configuration variable` | `make config` |
-| `passphrase must be set` | The Makefile sets an empty one. Using `pulumi` by hand? Use `make shell`. |
-| SSH times out | Your IP changed. `make config`, then `make up`. |
-| `Permission denied (publickey)` | Use the user `ubuntu` and `-i ~/.ssh/dbpilot-lab` (`make ssh` does both). |
-| `make: pulumi: No such file` | `make setup` |
+| `Permission denied (publickey)` from the jump host | Use `ssh -F .ssh_config db1`. Run `make ssh-config` first |
+| `make servers` asks `Overwrite (y/n)?` | Press Ctrl+C and make sure `prepare-servers.sh` is up to date |
+| `READY` missing | Run `make servers` again |
+| `./fix-kernel.sh` says no 6.8 kernel | It stops before removing anything. Run `ssh -F .ssh_config db1 'sudo apt-get update && apt-cache policy linux-aws-lts-24.04'` |
+| `ERR_SSL_PROTOCOL_ERROR` | Step H (ports 80 and 443), DNS (step P), then wait two minutes. `HTTP 429` from Let's Encrypt means wait up to an hour |
+| `pulumi: command not found` or it asks for a stack name | Use `make` commands, or `make shell` |
+
+More background and the manual steps: [docs/08-aws-ec2-testing.md](../../docs/08-aws-ec2-testing.md).
