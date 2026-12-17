@@ -159,7 +159,7 @@ function Leave({ database, member, replace, onCancel }: { database: Database; me
   const free = useFreeServers();
   const [place, setPlace] = useState<Place>(EMPTY_PLACE);
   const [confirm, setConfirm] = useState('');
-  const [serverIsGone, setGone] = useState(member.state === 'away');
+  const [serverIsGone, setGone] = useState(false);
   const path = `${apiPath(database.name)}/members/${member.name}`;
   const { busy, error, submit, accept } = useStart(replace ? 'POST' : 'DELETE', replace ? `${path}/replace` : path, (acceptPlacement) =>
     replace ? { ...placeBody(place), confirm, serverIsGone, acceptPlacement } : { confirm, serverIsGone });
