@@ -32,8 +32,8 @@ route_table = aws.ec2.RouteTable(
 )
 
 # 2. Security groups. Nothing opens SSH or MongoDB to the internet.
-sg_control = aws.ec2.SecurityGroup("sg-control", vpc_id=vpc.id, description="dbpilot control", tags={"Name": "sg-control"})
-sg_db = aws.ec2.SecurityGroup("sg-db", vpc_id=vpc.id, description="dbpilot databases", tags={"Name": "sg-db"})
+sg_control = aws.ec2.SecurityGroup("sg-control", name="dbpilot-lab-control", vpc_id=vpc.id, description="dbpilot control", tags={"Name": "sg-control"})
+sg_db = aws.ec2.SecurityGroup("sg-db", name="dbpilot-lab-db", vpc_id=vpc.id, description="dbpilot databases", tags={"Name": "sg-db"})
 
 
 def allow(name, group, port, cidr=None, source=None):
