@@ -95,7 +95,7 @@ export function Updates({ database }: { database: Database }) {
         )}
         {maintenance.lastRunAt !== null && <p className="text-sm">{`The window was last used at ${utc(maintenance.lastRunAt)}.`}</p>}
         <ErrorNote>{save.error}</ErrorNote>
-        <div role="status">{saved && <Note tone="good">The window is saved.</Note>}</div>
+        <div aria-live="polite">{saved && <Note tone="good">The window is saved.</Note>}</div>
         <Button type="submit" secondary busy={save.busy}>Save window</Button>
       </form>
     </Card>

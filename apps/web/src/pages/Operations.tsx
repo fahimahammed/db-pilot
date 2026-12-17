@@ -85,9 +85,16 @@ function EventLog({ id, poll }: { id: string; poll: number | false }) {
   return (
     <Card>
       <h2 className="font-semibold">Log</h2>
-      <ol className="space-y-1 font-mono text-xs">
-        {data.events.map((e, i) => <li key={i} className="break-words">{`${utc(e.at)}  ${e.message}`}</li>)}
-      </ol>
+      <table className="w-full font-mono text-xs">
+        <tbody>
+          {data.events.map((e, i) => (
+            <tr key={i} className="align-top">
+              <td className="pr-3 whitespace-nowrap">{utc(e.at)}</td>
+              <td className="break-all">{e.message}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Card>
   );
 }

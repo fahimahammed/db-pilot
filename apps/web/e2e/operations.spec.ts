@@ -51,7 +51,7 @@ for (const [status, words] of [
     await control.signIn(page, 'operator');
     await page.goto(`${control.url}/operations/op1`);
     await expect(page.getByRole('status')).toContainText(words);
-    await expect(page.getByText('Step prepare: <b>no space</b>')).toBeVisible();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Step prepare: <b>no space</b>' })).toBeVisible();
     await expectAccessible(page);
   });
 }
