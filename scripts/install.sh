@@ -80,7 +80,7 @@ grep -q "  dbpilot-$VERSION-linux-x64.tar.gz\$" "$WORK/sums" && grep -q "  node-
 
 say "Installing Caddy and the tools dbpilot needs"
 DEBIAN_FRONTEND=noninteractive apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -y -q caddy ca-certificates openssl xz-utils
+DEBIAN_FRONTEND=noninteractive apt-get install -y -q caddy ca-certificates openssl xz-utils libatomic1
 id dbpilot >/dev/null 2>&1 || useradd --system --home-dir /var/lib/dbpilot --shell /usr/sbin/nologin dbpilot
 
 say "Installing dbpilot $VERSION with Node.js $NODE in /opt/dbpilot"

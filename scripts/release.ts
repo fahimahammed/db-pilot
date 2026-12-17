@@ -39,7 +39,7 @@ rmSync(stage, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
 // Only what runs: tracked source files without tests, the built console and the helpers.
-const tracked = execFileSync('git', ['ls-files', 'apps/*/src', 'apps/*/package.json', 'packages/*/src', 'packages/*/package.json',
+const tracked = execFileSync('git', ['ls-files', ':(glob)apps/*/src/**', 'apps/*/package.json', ':(glob)packages/*/src/**', 'packages/*/package.json',
   'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'release-key.pem', 'scripts/systemd'], { cwd: root, encoding: 'utf8' })
   // The console's source stays out, but its package.json stays in: the lock file names every package.
   .split('\n').filter((f) => f && !f.endsWith('.test.ts') && (!f.startsWith('apps/web/') || f === 'apps/web/package.json'));
