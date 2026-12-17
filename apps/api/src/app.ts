@@ -19,6 +19,7 @@ import { Monitor, Worker } from '@dbpilot/cluster';
 import { adminRoutes } from './routes/admin.ts';
 import { backupRoutes } from './routes/backups.ts';
 import { clusterRoutes } from './routes/clusters.ts';
+import { upkeepRoutes } from './routes/upkeep.ts';
 import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
@@ -40,7 +41,7 @@ export interface AppDeps {
     openSsh(t: SshTarget, expectedFingerprint: string): Promise<RemoteSession>;
   };
   /** What operations on database servers need, beside the things above. */
-  cluster: Pick<ClusterDeps, 'connectMongo' | 'helperFile' | 'importsDir' | 'resolve' | 'fetch' | 'wait'>;
+  cluster: Pick<ClusterDeps, 'connectMongo' | 'helperFile' | 'importsDir' | 'resolve' | 'fetch' | 'wait' | 'sendMail'>;
   /** For tests of the rules that apply to every route. */
   extraRoutes?: (app: App) => void;
   onRoute?: (method: string, url: string) => void;
@@ -203,7 +204,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   serverRoutes(app, routeDeps);
   operationRoutes(app, routeDeps);
   const services = { deps: clusterDeps, worker, monitor };
-  backupRoutes(app, routeDeps, services, clusterRoutes(app, routeDeps, services));
+  const tools = clusterRoutes(app, routeDeps, services);
+  backupRoutes(app, routeDeps, services, tools);
+  upkeepRoutes(app, routeDeps, services, tools);
   if (web) assetRoutes(app, web);
   deps.extraRoutes?.(app);
 

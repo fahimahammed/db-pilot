@@ -3,7 +3,7 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import { join } from 'node:path';
 import {
-  Cloudflare, type ClusterDeps, isReservedUser, type Monitor, namesOf, newPassword, type OperationType, nameOfNumber, parseAllowed,
+  Cloudflare, type ClusterDeps, isReservedUser, type Monitor, namesOf, newPassword, type OperationType, nameOfNumber, parseAllowed, updateFor,
   type Place, placement, type PlacedServer, planCluster, planGrow, planRemove, planReplace, whyNotReplace, planOperation, resolveDomain, secretContext, type StartInput, type Worker,
 } from '@dbpilot/cluster';
 import { ConflictError, NotFoundError, safeText, SERVER_NAME } from '@dbpilot/core';
@@ -52,6 +52,12 @@ const Detail = Summary.extend({
   })),
   /** The newest failovers and switchovers. */
   elections: z.array(z.object({ primary: z.string(), at: z.number(), seenAt: z.number() })),
+  /** The newest tested patch, or null when the database runs it. */
+  updateAvailable: z.string().nullable(),
+  maintenance: z.object({
+    weekday: z.number(), hour: z.number(), auto: z.boolean(), allowDowntime: z.boolean(), notBefore: z.number().nullable(),
+    lastRunAt: z.number().nullable(),
+  }).nullable(),
   latestOperation: z.object({ id: z.string(), type: z.string(), status: z.string() }).nullable(),
   users: z.array(z.object({ username: z.string(), database: z.string(), role: z.enum(['read', 'readWrite']), state: ItemState })),
   rules: z.array(z.object({
@@ -206,6 +212,8 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
           };
         }),
         elections: clusters.elections(c.id, 10),
+        updateAvailable: updateFor(c.version),
+        maintenance: (({ clusterId: _, ...m }) => m)(clusters.maintenance(c.id) ?? { clusterId: '', weekday: 0, hour: 0, auto: false, allowDowntime: false, notBefore: null, lastRunAt: null }),
         latestOperation: worker.latest(c.id) ?? null,
         users: clusters.users(c.id),
         rules: clusters.rules(c.id),

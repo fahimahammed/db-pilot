@@ -109,6 +109,8 @@ export class FakeServer {
   packages: Record<string, string> = {};
   /** The MongoDB program that runs. It changes only with a restart. */
   running: string | undefined;
+  /** What `logs.read` finds, newest last. */
+  logLines: string[] = [];
   #restartNeeded = false;
   mongod = { active: 'inactive', enabled: 'disabled' };
   rules: Rules | null = null;
@@ -255,6 +257,11 @@ export class FakeServer {
       this.changes.push(name);
       return { protocol: 1, ok: true };
     };
+    if (op === 'logs.read') {
+      const wanted = String(args['contains']).toLowerCase();
+      const found = this.logLines.filter((l) => l.toLowerCase().includes(wanted));
+      return { protocol: 1, ok: true, result: { lines: found.slice(-Number(args['lines'])), truncated: found.length > Number(args['lines']) } };
+    }
     if (op === 'status') {
       return {
         protocol: 1, ok: true,

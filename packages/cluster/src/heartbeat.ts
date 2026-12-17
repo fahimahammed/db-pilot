@@ -44,7 +44,11 @@ export class Heartbeat {
   }
 
   async save(text: string): Promise<void> {
-    const url = await checkHeartbeatUrl(text, this.#deps.resolve);
+    this.store(await checkHeartbeatUrl(text, this.#deps.resolve));
+  }
+
+  /** For an address that `checkHeartbeatUrl` accepted. */
+  store(url: URL): void {
     this.#store.saveHeartbeat({ urlSealed: this.#deps.keys.seal(url.href, secretContext.heartbeat), host: url.hostname });
     this.#lastAt = null;
     this.#error = null;

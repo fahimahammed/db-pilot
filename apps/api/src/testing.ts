@@ -44,7 +44,7 @@ export async function testApp(changes: Partial<AppDeps> = {}) {
   const audit = new AuditStore(db);
 
   const call = async (
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     { body, cookie, token, headers }: {
       body?: object | undefined; cookie?: string | undefined; token?: string | undefined;
