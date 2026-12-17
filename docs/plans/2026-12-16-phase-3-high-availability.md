@@ -52,56 +52,67 @@
 
 **Files:** `packages/store/src/{migrations,cluster-store,server-store}.ts`. **Produces:** `NodeRecord.number`, `NodeRecord.state: 'joining' | 'member' | 'removed'`; `ClusterStore.{members, member, addMember, setNodeState, saveElection, elections}`; `ServerRecord.location`, `ServerStore.setLocation`.
 
-- [ ] Migration 5 keeps existing nodes as member 1. Nodes of a database that is still being created are `joining`
-- [ ] A number is never used twice, and the server of a removed member stays used
+- [x] Migration 5 keeps existing nodes as member 1. Nodes of a database that is still being created are `joining`
+- [x] A number is never used twice, and the server of a removed member stays used
 
 ### Task 2: Helper
 
 **Files:** `helper/{mongo,backup}.go`. `mongodb.configure` gets optional `hosts: [{ address, hostname }]`. `backup.connect` gets optional `member`.
 
-- [ ] Other members' names are written to `/etc/hosts` without a restart; bad names and addresses are refused
-- [ ] With `member`, only that agent must be ready. Agents of other members may still be missing
+- [x] Other members' names are written to `/etc/hosts` without a restart; bad names and addresses are refused
+- [x] With `member`, only that agent must be ready. Agents of other members may still be missing
 
 ### Task 3: Rules and tools
 
 **Files:** `packages/cluster/src/{members,tools,dns}.ts`, a fake replica set in `testing.ts`. **Produces:** `wantedVoters`, `whyNotRemove`, `whyNotChange`, `availability`, `placement`; `Tools.{members, target, primary, onPrimary}`, `each(...)`.
 
-- [ ] The fake refuses two voting changes at once, a vote for a member that has not caught up, and writes on a secondary
-- [ ] `publish` makes the marked records exactly the wanted ones
+- [x] The fake refuses two voting changes at once, a vote for a member that has not caught up, and writes on a secondary
+- [x] `publish` makes the marked records exactly the wanted ones
 
 ### Task 4: Create with three, and grow
 
 **Files:** `packages/cluster/src/{member-steps,operations,create,worker}.ts`. **Produces:** operations `create-set`, `grow`.
 
-- [ ] Lost connection at every command of both operations
-- [ ] All existing operations work with three members, also when the primary changes in between
+- [x] Lost connection at every command of both operations
+- [x] All existing operations work with three members, also when the primary changes in between
 
 ### Task 5: Switchover, replace, remove, recover
 
 **Produces:** operations `switchover`, `replace-member`, `remove-member`, `recover`.
 
-- [ ] Refused when it would break the majority. Nothing changed in that case
-- [ ] Recovery is refused while another member answers, and locks the others out first
+- [x] Refused when it would break the majority. Nothing changed in that case
+- [x] Recovery is refused while another member answers, and locks the others out first
 
 ### Task 6: Monitor
 
 **Files:** `packages/cluster/src/{metrics,monitor}.ts`. **Produces:** `Health.members`, `Health.availability`, elections, the record of the primary.
 
-- [ ] Unknown delay is `null`. A failover is recorded once, with MongoDB's time
+- [x] Unknown delay is `null`. A failover is recorded once, with MongoDB's time
 
 ### Task 7: API
 
 `POST /api/clusters/:name/{members,switchover,recover}`, `POST …/members/:member/replace`, `DELETE …/members/:member`, `PATCH /api/servers/:name`. `POST /api/clusters` gets `others`.
 
-- [ ] Every route has a row in `access.test.ts`. Confirmations are checked on the server
+- [x] Every route has a row in `access.test.ts`. Confirmations are checked on the server
 
 ### Task 8: Console
 
-- [ ] Servers of a database with state, delay, votes and failovers; growth, switchover, replacement and recovery; browser tests with the accessibility check
+- [x] Servers of a database with state, delay, votes and failovers; growth, switchover, replacement and recovery; browser tests with the accessibility check
 
 ### Task 9: Documentation
 
-- [ ] Testing guide B3, runbooks R1 and R2, setup guide, EC2 guide, README
+- [x] Testing guide B3, runbooks R1 and R2, setup guide, EC2 guide, README
+
+## Changed while building
+
+| Change | Why |
+|---|---|
+| Creating with two servers is refused. A second server can only be added to an existing one | Two servers look safer than they are. Growing to two is allowed because the console then says plainly that it is not highly available |
+| Removing the old voter of a two-server database first gives the other one its vote | Otherwise no voting member would be left |
+| A replaced or removed server stays "used" | It still holds the data. A new install is the only safe way to reuse it |
+| The console's top line names only the version and the servers; the Servers section explains the availability | The same sentence was shown twice |
+| `ApiError` carries the error code | The console must tell "confirm the placement" apart from other 422 answers |
+| Browser tests cover the screens with one and two servers only | The browser fixtures run every fake server at 127.0.0.1, so a fake replica set cannot tell members apart there. Three servers are covered by the cluster and API tests |
 
 ## What only a real server can prove
 

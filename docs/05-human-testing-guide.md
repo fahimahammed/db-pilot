@@ -313,9 +313,12 @@ Run a small app that writes a numbered document every 100 ms with `w: "majority"
 | 3.5 | **Turn the controller off**, then repeat 3.2 | Failover still works |
 | 3.6 | Power off two servers | Writes stop. dbpilot explains why and does not force anything |
 | 3.7 | Grow a 1-node cluster to 3 while the app writes | No confirmed write is lost |
-| 3.8 | Replace a destroyed server with a new one | Cluster returns to 3 healthy nodes |
+| 3.8 | Replace a destroyed server with a new one, with **The server is destroyed** ticked | Cluster returns to 3 healthy nodes. The console lists the change of the primary |
+| 3.9 | **Switch the primary** while the app writes, then repeat 3.6 and follow runbook R2 to the end with **Go on with … only** | Switch: one short pause, no lost confirmed write. Recovery: refused while a second server answers, then a working database on the last server, with the others locked out by its firewall |
 
-With only **2 VPS**, test adding a member and confirm that dbpilot never calls the cluster highly available.
+With only **2 VPS**, grow a one-server database by one, and confirm that the console says "Two servers, not highly available" and never calls it highly available. Stop the second server: writes go on. Stop the first one instead: writes stop.
+
+For the 100 forced failovers of the Phase 3 gate, repeat 3.2 in a loop and keep every app log. A single missing confirmed number fails the gate.
 
 ### B4. Phase 4: production readiness
 

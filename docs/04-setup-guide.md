@@ -224,7 +224,7 @@ Never run both at once.
 
 ## E. Create your first database
 
-*One node works now, but was tested with a simulated server only. Use a throwaway server and fake data. Three nodes arrive in Phase 3.*
+*One and three servers work now, but were tested with simulated servers only. Use throwaway servers and fake data.*
 
 1. Add the server under **Servers** and check it. Every blocking check must pass.
 2. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address, which `ip -4 addr` shows on the server. If applications use another public address, as on AWS EC2, enter that too.
@@ -238,6 +238,25 @@ Never run both at once.
 ```bash
 mongosh "<the address that you stored>" --tlsCAFile ./shop-ca.pem
 ```
+
+### Three servers
+
+Only three servers are highly available. When one stops, another one becomes primary within some seconds. Applications see a short pause in writes, and writes that they sent with `w: "majority"` are never lost. Two servers are **not** highly available: when either one stops, writes stop.
+
+1. Give every server a **place** under **Servers**, such as `hetzner fsn1-dc14` or `aws eu-central-1a`. dbpilot asks you to confirm when two servers of a database share a place or a public address, and refuses one machine twice.
+2. The servers must reach each other on port 27017 over their own addresses. On AWS EC2, allow port 27017 from `sg-db` in the security group. The check before creation says which server cannot reach which.
+3. Choose **Three servers, highly available** when you create the database, or open an existing one and use **Add servers**. A new server copies all data while the database keeps working, and votes only when it has all of it. With much data this takes hours.
+4. The database page lists the servers with their state, delay and vote, and every change of the primary.
+
+Applications get an address with all servers. Without a DNS name and with public addresses that differ from the servers' own ones, as on AWS EC2, that address works only inside the private network. Use a DNS name for applications elsewhere: dbpilot then also keeps `primary.<name>.db.<zone>` pointing to the current primary, for tools that can use only one address.
+
+**Switch the primary** before work on the primary's server. Nothing restarts.
+
+**Replace** a server that is broken or that you want to move. The new one gets its vote before the old one loses its own. If the old server is destroyed, tick that box, and delete it at your provider first: a server that comes back later must never find its old place open.
+
+**Remove** a server only when you want fewer. Two remaining servers are not highly available.
+
+When two of three servers stop, writes stop. Follow [R2](./07-operations-runbook.md#r2-two-nodes-are-down).
 
 ### Use a name in place of an IP address
 

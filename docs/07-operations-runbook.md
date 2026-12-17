@@ -38,7 +38,7 @@ flowchart TD
 2. You now have **no spare**. One more failure stops writes, so treat this as urgent.
 3. Restart the server from your provider's console.
 4. If it returns, wait until replication lag is near zero.
-5. If it is gone, use **Replace member**. The new server joins without a vote until it has caught up.
+5. If it is gone, delete it at your provider, then open the database, choose **Replace** on that server, and tick **The server is destroyed**. The new server joins without a vote until it has caught up. dbpilot refuses this while a second server has problems, because a change then could stop writes.
 6. If the node was offline longer than the oplog window, it needs a full copy again. dbpilot shows this.
 
 ## R2. Two nodes are down
@@ -53,7 +53,9 @@ Writes stop on purpose. This protects your data.
 | Guided recovery from the surviving node | It is healthy, and the others can never come back | Possible. The newest confirmed writes may be missing on this node |
 | Restore from backup to new servers | The surviving node is damaged or badly behind | Up to the last archived oplog slice |
 
-Compare the surviving node's last write time with the end of the backup window before choosing. Make sure that the destroyed servers cannot return.
+Compare the surviving node's last write time with the end of the backup window before choosing. The console shows both under **Writes have stopped**. Make sure that the destroyed servers cannot return: delete them at your provider.
+
+Guided recovery in the console: an owner chooses the server that is left, ticks that the others are destroyed and types the database's name. dbpilot refuses while any other server answers. It first closes the firewall of the server that is left to the others, then makes it the only member. Afterwards use **Add servers** to get back to three. The old servers keep an old copy of the data and are never used again by dbpilot.
 
 ## R3. Data was deleted or changed by mistake
 

@@ -85,6 +85,8 @@ Detailed plan: [Phase 2 build plan](./plans/2026-12-16-phase-2-backup-and-recove
 | **3A** | Three-node creation, growth from one to three, placement checks | FR-10, FR-11, FR-14, FR-22 (private network) | New members catch up before they can vote |
 | **3B** | Failover tracking, switchover, member replacement, guided recovery | FR-13, FR-16, FR-17 | 100 forced failovers pass |
 
+Detailed plan: [Phase 3 build plan](./plans/2026-12-16-phase-3-high-availability.md). Built and tested against simulated servers only. The gate needs real servers.
+
 **Gate:** 100 forced failovers with no loss of majority-acknowledged writes, with the controller switched off.
 
 ## Phase 4: Production release

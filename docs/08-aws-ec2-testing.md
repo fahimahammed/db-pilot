@@ -57,7 +57,7 @@ Create both in the same VPC.
 | Port | Source | Needed |
 |---|---|---|
 | 22 | `sg-control` | Now |
-| 27017 | `sg-db` | Phase 3, for replication |
+| 27017 | `sg-db` | Now, for replication between the servers of one database |
 | 27017 | Your test app's security group | Phase 1 |
 
 Leave outbound open. Never add `0.0.0.0/0` to an inbound rule.
