@@ -117,7 +117,17 @@ func installMongo(s *System, c *call) (any, error) {
 	if err := s.requireKernel(); err != nil {
 		return nil, err
 	}
-	if s.packageState(packages[0].name) == "" {
+	installed := s.packageState(packages[0].name)
+	if installed == packages[0].version {
+		return nil, s.finish(c)
+	}
+	isUpdate := installed != "" && installed != "broken"
+	if isUpdate {
+		if err := allowedUpdate(installed, args.Version); err != nil {
+			return nil, err
+		}
+	}
+	if installed == "" {
 		names, err := readDirNames(s.path(dataDir))
 		if err != nil {
 			return nil, err
@@ -138,10 +148,70 @@ func installMongo(s *System, c *call) (any, error) {
 		return nil, err
 	}
 
+	if isUpdate {
+		// MongoDB keeps running the old program until the next configure restarts it, one server at a time.
+		if _, err := s.writeFile(stateDir+"/restart-needed", nil, 0o600, 0, 0); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.installPackages(packages); err != nil {
 		return nil, err
 	}
 	return nil, s.finish(c)
+}
+
+// allowedUpdate permits only a newer tested patch of the same major version.
+func allowedUpdate(installedPackage, wanted string) error {
+	installed := ""
+	for version, packages := range testedVersions {
+		if packages[0].version == installedPackage {
+			installed = version
+		}
+	}
+	if installed == "" {
+		return fmt.Errorf("%s is installed, and it is not on the tested list. Update it by hand first", strings.TrimSuffix(installedPackage, ".noble"))
+	}
+	if major(installed) != major(wanted) {
+		return fmt.Errorf("an update from %s to %s needs a major upgrade, which dbpilot does not do", major(installed), major(wanted))
+	}
+	if !olderThan(installed, wanted) {
+		return fmt.Errorf("%s is older than %s, which is installed. dbpilot never goes back", wanted, installed)
+	}
+	return nil
+}
+
+// major is "8.0" for "8.0.40-17".
+func major(version string) string {
+	parts := strings.SplitN(version, ".", 3)
+	if len(parts) < 2 {
+		return version
+	}
+	return parts[0] + "." + parts[1]
+}
+
+// olderThan compares versions such as 8.0.40-17 number by number.
+func olderThan(a, b string) bool {
+	split := func(v string) []int {
+		var numbers []int
+		for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' }) {
+			n := 0
+			for _, r := range part {
+				if r < '0' || r > '9' {
+					break
+				}
+				n = n*10 + int(r-'0')
+			}
+			numbers = append(numbers, n)
+		}
+		return numbers
+	}
+	x, y := split(a), split(b)
+	for i := 0; i < len(x) && i < len(y); i++ {
+		if x[i] != y[i] {
+			return x[i] < y[i]
+		}
+	}
+	return len(x) < len(y)
 }
 
 func (s *System) addRepositories(file string, repositories ...string) error {
@@ -171,7 +241,8 @@ func (s *System) installPackages(packages []pkg) error {
 	if err != nil {
 		return err
 	}
-	install := []string{"install", "-y", "--no-install-recommends"}
+	// The packages are held against other updates. dbpilot itself may change them.
+	install := []string{"install", "-y", "--no-install-recommends", "--allow-change-held-packages"}
 	hold := []string{"hold"}
 	for _, p := range packages {
 		install = append(install, p.name+"="+p.version)

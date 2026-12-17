@@ -118,6 +118,10 @@ func handle(s *System, in *bufio.Reader) (any, error) {
 	if c.op == "status" {
 		return readStatus(s)
 	}
+	// Reading changes nothing, so it needs no lock and works while an operation runs.
+	if c.op == "logs.read" {
+		return readLogs(s, c)
+	}
 	run, known := operations[c.op]
 	if !known {
 		return nil, errors.New("unknown operation")
