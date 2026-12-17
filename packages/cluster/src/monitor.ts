@@ -1,8 +1,10 @@
 import { redact, safeText } from '@dbpilot/core';
-import { AuditStore, BackupStore, type ClusterRecord, ClusterStore, type NodeRecord, ServerStore } from '@dbpilot/store';
+import { AlertStore, AuditStore, BackupStore, type ClusterRecord, ClusterStore, type NodeRecord, ServerStore } from '@dbpilot/store';
 import { BackupKeeper } from './backup-keeper.ts';
 import { ControllerBackup } from './controller-backup.ts';
 import { Cloudflare, namesOf } from './dns.ts';
+import { decide } from './maintenance.ts';
+import { updateFor } from './versions.ts';
 import { type Availability, availability, describeSet, type MemberHealth, nameOfNumber, type SetMember } from './members.ts';
 import { type Metrics, type Sample, takeSample } from './metrics.ts';
 import type { Mongo } from './mongo.ts';
@@ -102,6 +104,7 @@ export class Monitor {
       if (!this.#stopped) this.backups.planDue();
     });
     this.#every(60 * MINUTE, () => this.backups.expireAll());
+    this.#every(MINUTE, async () => this.maintain());
     const save = async (): Promise<void> => void (await this.controllerBackup.run());
     this.#every(60 * MINUTE, save);
     this.#worker.onFinished = () => {
@@ -246,6 +249,32 @@ export class Monitor {
     }
   }
 
+  /** Starts tested patch updates in each database's window, or says why not. */
+  maintain(): void {
+    const now = this.#deps.now();
+    const alerts = new AlertStore(this.#deps.db);
+    for (const cluster of this.#clusters.list()) {
+      const maintenance = this.#clusters.maintenance(cluster.id);
+      if (cluster.status !== 'ready' || !maintenance) continue;
+      const { level, members } = this.health(cluster.id);
+      const secondaries = members.filter((m) => m.state !== 'primary');
+      const lags = secondaries.map((m) => m.lagSeconds);
+      const backups = new BackupStore(this.#deps.db).settings(cluster.id);
+      const done = this.backups.view(cluster.id)?.backups.filter((b) => b.status === 'done') ?? [];
+      const decision = decide({
+        maintenance, now, version: cluster.version, available: updateFor(cluster.version), busy: this.#worker.isBusy(cluster.id),
+        servers: members.length, level, maxLagSeconds: lags.includes(null) ? null : Math.max(0, ...(lags as number[])),
+        backupsOn: backups?.state === 'ready', lastBackupAt: done.length === 0 ? null : Math.max(...done.map((b) => b.startedAt)) * 1000,
+      });
+      if (decision.kind === 'wait') continue;
+      this.#clusters.markMaintenanceRun(cluster.id, now);
+      if (decision.kind === 'skip') {
+        alerts.event(now, { key: `${cluster.id}:update-skipped:${now}`, clusterId: cluster.id, text: `${cluster.name}: ${decision.reason}` });
+      }
+      if (decision.kind === 'update') this.#plan(cluster, 'update', () => ({ version: decision.version }));
+    }
+  }
+
   renewCertificates(): void {
     const now = this.#deps.now();
     for (const cluster of this.#clusters.list()) {
@@ -259,7 +288,7 @@ export class Monitor {
   }
 
   /** Does nothing while the cluster is busy. The next round tries again. */
-  #plan(cluster: ClusterRecord, type: 'access' | 'certificate' | 'backup', prepare: () => Record<string, unknown>): boolean {
+  #plan(cluster: ClusterRecord, type: 'access' | 'certificate' | 'backup' | 'update', prepare: () => Record<string, unknown>): boolean {
     const planned = this.#deps.db
       .transaction(() => {
         if (this.#worker.isBusy(cluster.id)) return false;

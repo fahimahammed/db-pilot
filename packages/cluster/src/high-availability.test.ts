@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeBucket } from '@dbpilot/backup/testing';
 import { ConnectionLostError } from '@dbpilot/core';
-import { BackupStore, ClusterStore, type Database, KeyRing, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
+import { AlertStore, BackupStore, ClusterStore, type Database, KeyRing, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type Place, planCluster, planGrow, planRemove, planReplace, planUpdate } from './create.ts';
 import { Monitor } from './monitor.ts';
@@ -641,6 +641,33 @@ describe('patch updates', () => {
       if (result !== `succeeded ${NEW} ${NEW}`) problems.push([at, after, result, operations.get(operation).error]);
     }
     expect(problems).toEqual([]);
+  });
+
+  test('starts by itself in its window, once, and says why when it cannot', async () => {
+    MONGODB_VERSIONS.pop();
+    const id = await create(3);
+    MONGODB_VERSIONS.push(NEW);
+    // Wednesday 16 December 2026, 00:00 UTC. The window is Wednesday 02:00.
+    clusters.setMaintenance({ clusterId: id, weekday: 3, hour: 2, auto: true, allowDowntime: false, notBefore: null, lastRunAt: null });
+    await monitor.measureAll();
+    monitor.maintain();
+    expect(operations.list(10).map((o) => o.type)).not.toContain('update');
+    clock += 2 * 3_600_000 + 60_000;
+    server(2).lag = 40;
+    await monitor.measureAll();
+    monitor.maintain();
+    expect(new AlertStore(db).unsent(clock, 1)).toMatchObject([{ kind: 'event', text: expect.stringContaining('40 seconds behind') }]);
+    server(2).lag = 0;
+    await monitor.measureAll();
+    monitor.maintain();
+    expect(operations.list(10).map((o) => o.type)).not.toContain('update');
+    clock += 7 * 24 * 3_600_000;
+    await monitor.measureAll();
+    monitor.maintain();
+    const [update] = operations.list(10).filter((o) => o.type === 'update');
+    expect(update).toMatchObject({ requestedBy: 'dbpilot' });
+    await ok(update!.id);
+    expect(running()).toEqual([NEW, NEW, NEW]);
   });
 
   test('only a newer tested version, and nothing while something else is unfinished', async () => {

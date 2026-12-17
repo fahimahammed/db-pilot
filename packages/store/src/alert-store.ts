@@ -68,6 +68,12 @@ export class AlertStore {
     })();
   }
 
+  /** Something that happened, outside of a round. Saved once for its key. */
+  event(now: number, e: Omit<Seen, 'kind'>): void {
+    this.#db.prepare(`INSERT INTO alerts (key, cluster_id, kind, text, opened_at, closed_at) VALUES (?, ?, 'event', ?, ?, ?)
+      ON CONFLICT DO NOTHING`).run(e.key, e.clusterId, e.text, now, now);
+  }
+
   list({ open, limit = 100 }: { open: boolean; limit?: number }): Alert[] {
     const rows = this.#db.prepare(`${ALERT} WHERE (closed_at IS NULL) = ? ORDER BY opened_at DESC, id DESC LIMIT ?`)
       .all(open ? 1 : 0, limit) as Row[];
