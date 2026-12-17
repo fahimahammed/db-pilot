@@ -1,4 +1,4 @@
-.PHONY: aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
+.PHONY: set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
 
 # Everything stays inside this project: venv/, ../../.tools/pulumi, .aws/, .state/
 HERE        := $(CURDIR)
@@ -30,6 +30,8 @@ help:
 	@echo " make key             - create the one SSH key (skipped if it exists)"
 	@echo " make config          - create the stack and set public_key, my_ip, region"
 	@echo " make check           - show versions and the AWS identity"
+	@echo " make open-web        - open 80 and 443 to the internet (then make up)"
+	@echo " make set K=.. V=..  - pulumi config set"
 	@echo " make preview         - pulumi preview (changes nothing)"
 	@echo " make up              - pulumi up (creates the 4 servers, costs money)"
 	@echo " make status          - stack, outputs and running instances"
@@ -129,6 +131,16 @@ config: state
 	@$(PULUMI) config set my_ip "$$(curl -s https://checkip.amazonaws.com)/32"
 	@$(PULUMI) config set aws:region $(AWS_REGION)
 	@$(PULUMI) config
+
+# make set K=open_web_to_internet V=true
+set: state
+	@test -n "$(K)" -a -n "$(V)" || { echo "Use: make set K=<name> V=<value>"; exit 1; }
+	@$(PULUMI) stack select $(STACK)
+	@$(PULUMI) config set $(K) $(V)
+
+# Open ports 80 and 443 to the internet (a real domain needs it for the certificate)
+open-web:
+	@$(MAKE) --no-print-directory set K=open_web_to_internet V=true
 
 check: state
 	@python3 --version
