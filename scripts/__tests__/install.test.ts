@@ -8,7 +8,8 @@ import { signRelease } from '../../packages/core/src/release.ts';
 import { installerFor } from '../installer.ts';
 
 /** An OpenSSL that can verify Ed25519 with -rawin: version 3 or newer, not LibreSSL. */
-const openssl = ['openssl', '/opt/homebrew/bin/openssl', '/usr/local/opt/openssl/bin/openssl'].find((bin) => {
+// Full paths only: the stub in the test's bin folder runs this one, so a bare name would run itself forever.
+const openssl = ['/usr/bin/openssl', '/opt/homebrew/bin/openssl', '/usr/local/opt/openssl/bin/openssl'].find((bin) => {
   const r = spawnSync(bin, ['version'], { encoding: 'utf8' });
   return r.status === 0 && /^OpenSSL [3-9]/.test(r.stdout);
 });
