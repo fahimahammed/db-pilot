@@ -191,7 +191,7 @@ describe('setup', () => {
     const id = await create();
     one.files.set('/usr/local/sbin/dbpilot-helper', 'older helper');
     const operation = await setUp(id);
-    expect(await work(operation)).toMatchObject({ status: 'failed', error: expect.stringContaining('section B') });
+    expect(await work(operation)).toMatchObject({ status: 'failed', error: expect.stringContaining('step 4.3') });
     one.files.set('/etc/sudoers.d/dbpilot-lab', 'full sudo');
     worker.resume(operation);
     await ok(operation);

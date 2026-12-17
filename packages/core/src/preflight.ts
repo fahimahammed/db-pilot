@@ -135,7 +135,7 @@ export function evaluatePreflight(facts: HostFacts): Finding[] {
     block('mongodb', 'MongoDB is already installed. Use a new server, so existing data stays safe.');
   }
   if (!facts.sudoWorks) {
-    block('sudo', 'The login user cannot use sudo without a password. Follow section B of docs/04-setup-guide.md.');
+    block('sudo', 'The login user cannot use sudo without a password. Follow step 4.3 of README.md.');
   }
   return findings;
 }

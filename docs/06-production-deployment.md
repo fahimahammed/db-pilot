@@ -31,7 +31,7 @@ flowchart TB
 
 ## Step 1: Prepare
 
-- [ ] Servers meet the production sizes in [Prerequisites](./01-prerequisites.md)
+- [ ] Servers meet the production sizes in [requirements](../README.md#2-what-you-need)
 - [ ] Data is on a separate SSD volume formatted as XFS
 - [ ] Every database server runs kernel 6.8, also after a reboot
 - [ ] Private network works between all three servers
@@ -54,7 +54,7 @@ Because of `nofail`, the server still boots if the volume is missing. dbpilot mu
 ## Step 2: Install the controller
 
 1. Create an Ubuntu 24.04 VPS and turn on automatic security updates.
-2. Point `dbpilot.example.com` to it, then run the installer as in [setup guide, section D](./04-setup-guide.md#signed-release). It checks the signature and every file before it installs anything.
+2. Point `dbpilot.example.com` to it, then run the installer as in [README, section 3](../README.md#3-install-dbpilot-on-the-control-server). It checks the signature and every file before it installs anything.
 3. Open `https://dbpilot.example.com` and create the owner account with the setup code it printed.
 4. Turn on 2FA and save the backup codes.
 5. Download the recovery key and store it offline in two places.

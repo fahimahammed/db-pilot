@@ -112,7 +112,7 @@ cat release-key.pem          # from the tagged commit
 
 | Controller | What happens |
 |---|---|
-| New server | `install.sh` from the release page, as in the [setup guide](./04-setup-guide.md#signed-release) |
+| New server | `install.sh` from the release page, as in the [README](../README.md#3-install-dbpilot-on-the-control-server) |
 | Existing, from the console | **Users**, then **Update dbpilot**. Only an owner signed in to the console can do it, not an API token |
 | Existing, from a terminal | `sudo dbpilot-update 1.2.0` |
 

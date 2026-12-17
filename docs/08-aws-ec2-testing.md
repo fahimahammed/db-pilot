@@ -1,6 +1,6 @@
 # 8. Testing on AWS EC2
 
-How to create the test servers on EC2. After this page, continue with the [setup guide](./04-setup-guide.md) and the [human testing guide](./05-human-testing-guide.md). Any other VPS provider also works, so use this page only for AWS.
+How to create the test servers on EC2. After this page, continue with the [README](../README.md#4-prepare-the-database-servers) and the [human testing guide](./05-human-testing-guide.md). Any other VPS provider also works, so use this page only for AWS.
 
 These steps have not been run for this project yet. Correct this page as you go.
 
@@ -82,7 +82,7 @@ ssh-add <KEY_FILE>.pem
 ssh -J ubuntu@<CONTROL_PUBLIC_IP> ubuntu@<DB_PRIVATE_IP>
 ```
 
-The default user is `ubuntu`. It can run `sudo` and creates the `dbpilot` user in the setup guide.
+The default user is `ubuntu`. It can run `sudo` and creates the `dbpilot` user in the README.
 
 ## Step 3: Fix the kernel before installing MongoDB
 
@@ -119,11 +119,11 @@ EC2 prints each server's SSH fingerprint in its system log on first boot. In the
 aws ec2 get-console-output --instance-id <INSTANCE_ID> --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS'
 ```
 
-Use the ED25519 line as the trusted value in step B4 of the setup guide. Copy it soon after launch, because later log output can push it out.
+Use the ED25519 line as the trusted value in step 4.4 of the README. Copy it soon after launch, because later log output can push it out.
 
 ## Step 5: Continue
 
-1. [Setup guide](./04-setup-guide.md), sections A to C.
+1. [README](../README.md), sections 3 to 5.
 2. [Testing guide](./05-human-testing-guide.md), Part A on `db1`.
 3. For Part B, start with a fresh `db1`. When you create the database, enter the instance's **private** IPv4 address as the server's own address. If your app is outside the VPC, also enter an Elastic IP as the public address.
 

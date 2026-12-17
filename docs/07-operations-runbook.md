@@ -83,7 +83,7 @@ Failover does not help. Every node already has the mistake.
 Your databases still run. You have no alerts, scheduled base backups or changes until this is fixed.
 
 1. Make sure that the old controller is really off.
-2. Create a new control VPS and install the **same** dbpilot version, with sections A and D of the [setup guide](./04-setup-guide.md). Do not start it yet.
+2. Create a new control VPS and install the **same** dbpilot version, with sections 3 and 4 of the [README](../README.md). Do not start it yet.
 3. Run `pnpm dbpilot controller restore`. It asks for the storage of the controller backup and for the recovery key. It refuses a computer that already has a database.
 4. Copy the SSH key files that it names, if any, to the same place with `chmod 600`.
 5. **Let the new control server in.** The firewall of each database server knows only the old one. If you allowed the new address for SSH earlier, skip this. Otherwise open the provider's web console of each database server, log in as `root`, and run:

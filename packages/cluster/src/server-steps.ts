@@ -15,7 +15,7 @@ const helperOf = ({ node }: Target): Step => ({
     if (!(await node.helperIsCurrent())) {
       throw new Error(
         'The helper on this server is from an older dbpilot, and the login user has no full sudo to replace it. ' +
-        'Give it full sudo again with section B of docs/04-setup-guide.md, then continue. dbpilot takes it away again at the end.',
+        'Give it full sudo again with step 4.3 of README.md, then continue. dbpilot takes it away again at the end.',
       );
     }
   },

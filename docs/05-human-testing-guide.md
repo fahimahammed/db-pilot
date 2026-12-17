@@ -17,7 +17,7 @@ How a person tests dbpilot by hand on real VPS servers. No Docker and no coding 
 
 ## Part A: Backup trial on one VPS
 
-This proves the most important assumption in the project: data can be restored to a chosen second. Prepare one database server and an R2 bucket using sections B and C of the [setup guide](./04-setup-guide.md). This part does not use dbpilot, so the control VPS is optional here and you may log in to the server from your PC.
+This proves the most important assumption in the project: data can be restored to a chosen second. Prepare one database server and an R2 bucket using sections 4 and 7 of the [README](../README.md). This part does not use dbpilot, so the control VPS is optional here and you may log in to the server from your PC.
 
 MongoDB listens only on `localhost` during this trial, so it is never open to the internet. Run everything **on the VPS**.
 
@@ -229,7 +229,7 @@ db.orders.find()
 
 Finish with a new `pbm backup --type=physical --wait`, because a restore starts a new backup history.
 
-**All four pass:** decisions D1 and D2 hold, so start [slice 0A](./plans/2026-12-16-phase-0a-foundation.md).
+**All four pass:** decisions D1 and D2 hold, so the build can go on.
 **Any fail:** stop and record it. Do not start coding until it is understood.
 
 ### A8. Clean up
@@ -260,7 +260,7 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ### B1. Phase 1: one node · 1 VPS
 
-*Usable today. Follow section E of the [setup guide](./04-setup-guide.md). These are the first runs on a real server, so a failure here is a useful result. Record the failed step and its message.*
+*Usable today. Follow sections 5 and 6 of the [README](../README.md#5-add-the-servers-to-dbpilot). These are the first runs on a real server, so a failure here is a useful result. Record the failed step and its message.*
 
 | # | Do this | Expect |
 |---|---|---|
@@ -284,7 +284,7 @@ Delete the VPS, the `trial` folder in R2 and the R2 token.
 
 ### B2. Phase 2: backup · 2 VPS
 
-*Usable today. Do Part A first. Follow "Set up backups" and "Restore" in section E of the [setup guide](./04-setup-guide.md). Test 2.1 is the gate of this phase: before it passes, no backup is trusted.*
+*Usable today. Do Part A first. Follow "Set up backups" and "Restore" in section 7 of the [README](../README.md#7-backups-and-restore). Test 2.1 is the gate of this phase: before it passes, no backup is trusted.*
 
 | # | Do this | Expect |
 |---|---|---|
@@ -336,7 +336,7 @@ Built, not yet tried on real servers. Use a fresh Ubuntu 24.04 control VPS, a do
 | 4.5 | Set a weekly window one hour ahead, with no backup in the last 26 hours | The window skips and an email says why |
 | 4.6 | On **Logs**, search the MongoDB log for `Election` after test 3.2 | The election lines appear. No password appears anywhere |
 | 4.7 | Release a test version whose program does not start, and update to it | After about 90 seconds, the old version runs again on the old database. The console says why |
-| 4.8 | Ask someone new to follow the setup guide alone | They connect an app without help |
+| 4.8 | Ask someone new to follow the README alone | They connect an app without help |
 
 ---
 

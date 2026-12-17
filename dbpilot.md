@@ -21,7 +21,7 @@ Priorities used below: **P0** = first production release, **P1** = next release,
 | D3 | **Every database is a replica set from day one**, even a single node | PBM needs replication enabled, and a one-member set can grow to three members without rebuilding the data. |
 | D4 | **MongoDB handles failover. dbpilot only observes it** | The controller must never be a single point of failure for database traffic. |
 | D5 | **Clients use a `mongodb+srv://` address with stable per-member hostnames** | Drivers find the new primary themselves, so failover does not wait for a DNS change. A separate "current primary" record exists only for tools that cannot use a replica set address. |
-| D6 | **Native packages with systemd** on database servers, not containers | Physical restore has to stop and start `mongod`. Native services keep that path simple and match the procedures in [`docs/mongodb/`](./docs/mongodb/README.md). |
+| D6 | **Native packages with systemd** on database servers, not containers | Physical restore has to stop and start `mongod`. Native services keep that path simple. |
 | D7 | **Manage servers over SSH with a small root-owned helper**, not a custom always-on agent | There is no dbpilot daemon to patch on every server. `pbm-agent` is the only extra service that runs on each node. |
 | D8 | **A restore creates a new cluster by default** | A wrong timestamp must not destroy the only good copy. |
 | D9 | **Auto scaling starts as recommendations.** Automatic actions come later, and only on supported cloud providers | Software cannot add CPU or RAM to a server you own. More replicas add read capacity, not write capacity. |
@@ -624,7 +624,7 @@ Backups come **before** high availability on purpose. Replication copies an acci
 1. Approve or change decisions D1 to D11.
 2. Answer the open decisions in section 14.
 3. Run [Part A of the testing guide](./docs/05-human-testing-guide.md) by hand on one VPS: PSMDB 8.0, PBM and R2, with a restore to a chosen second. It tests the riskiest assumption before any product code is written.
-4. Start Phase 0 with the [Phase 0A build plan](./docs/plans/2026-12-16-phase-0a-foundation.md).
+4. Start Phase 0 with the build plans in the git history.
 
 ---
 
@@ -701,7 +701,7 @@ Checked on 2026-12-16. Recheck version and price facts before each release.
 | S17 | [MinIO community edition archived](https://stormdevelopments.ca/blog/minio-s-community-edition-is-archived-what-still-runs-in-2026/) (third party, read through a search summary) |
 | S18 | [Ubuntu 24.04 package index](http://archive.ubuntu.com/ubuntu/dists/noble-updates/main/binary-amd64/) (kernel package versions) |
 
-**Project references:** [`docs/`](./docs/README.md) holds the implementation, setup, testing and production guides. [`docs/mongodb/`](./docs/mongodb/README.md) holds replica set procedures for deploy, expand, replace, remove, arbiter and multi-region. `idea-mvp/` holds the earlier Databasify and `db-house` analysis. It is git-ignored, so it exists only on machines that have a copy.
+**Project references:** The [README](./README.md) is the install and setup guide. [`docs/`](./docs/05-human-testing-guide.md) holds the testing, production, runbook, AWS and release guides. `idea-mvp/` holds the earlier Databasify and `db-house` analysis. It is git-ignored, so it exists only on machines that have a copy.
 
 
 

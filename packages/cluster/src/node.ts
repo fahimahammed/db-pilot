@@ -9,7 +9,7 @@ import type { ConnectMongo, Mongo, MongoLogin } from './mongo.ts';
 export const HELPER = '/usr/local/sbin/dbpilot-helper';
 const RUN_HELPER = `sudo -n ${HELPER}`;
 const SUDOERS = '/etc/sudoers.d/dbpilot-helper';
-/** The setup guide gives the login user full sudo in this file. */
+/** The README gives the login user full sudo in this file. */
 const LAB_SUDOERS = '/etc/sudoers.d/dbpilot-lab';
 const QUICK_MS = 30_000;
 
@@ -166,7 +166,7 @@ export class DatabaseNode {
     if (await this.helperIsCurrent()) return;
     if ((await this.exec('sudo -n true')).code !== 0) {
       if (await this.hasHelper()) return;
-      throw new Error('The login user cannot use sudo without a password. Follow section B of docs/04-setup-guide.md.');
+      throw new Error('The login user cannot use sudo without a password. Follow step 4.3 of README.md.');
     }
     const { username } = this.server;
     // In a sudoers file, ALL means every user.

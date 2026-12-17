@@ -111,6 +111,27 @@ The first time, SSH asks you to trust the fingerprint. Type `yes`.
 
 Give dbpilot the **private** IPs (`db1_private_ip` and so on). Then fix the kernel on each database server ([step 3](../../docs/08-aws-ec2-testing.md#step-3-fix-the-kernel-before-installing-mongodb)) and copy the fingerprints ([step 4](../../docs/08-aws-ec2-testing.md#step-4-get-the-trusted-fingerprint)).
 
+## Prepare the database servers for dbpilot
+
+After `make up`, install dbpilot on `control` and add the servers by following the [root README](../../README.md). These commands do the lab-specific parts. Run them on your Mac, in this folder:
+
+```bash
+make ssh-config            # writes .ssh_config: ssh -F .ssh_config control|db1|db2|db3
+make servers               # key on control + user dbpilot on db1, db2, db3, then tests READY
+./fix-kernel.sh db1        # AWS now gives kernel 7.0; MongoDB needs 6.8. Also db2, db3
+```
+
+Plain `ssh -i KEY -J ...` sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. Use `ssh -F .ssh_config db1` instead.
+
+In dbpilot use the user `dbpilot`, the key `/var/lib/dbpilot/.ssh/dbpilot_lab` and the **private** IPs from `make outputs`. Read each fingerprint from AWS:
+
+```bash
+make shell
+aws ec2 get-console-output --instance-id $(pulumi stack output db1_id) --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519
+```
+
+If SSH to `control` times out, your own IP changed and the firewall allows only the old one: run `make config`, then `make up`.
+
 ## Delete it
 
 ```bash
