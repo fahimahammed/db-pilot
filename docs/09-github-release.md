@@ -25,8 +25,11 @@ On your PC, with the project checked out. Choose a path **outside** the reposito
 
 ```bash
 pnpm install --frozen-lockfile
+mkdir -p -m 700 ~/secure
 node scripts/signing-key.ts ~/secure/dbpilot-release.key
 ```
+
+The script does not create the folder, so make it first. If you see `ENOENT`, the folder is missing.
 
 This writes the private key to that path (it never overwrites one) and the public key to `release-key.pem` in the repository.
 
