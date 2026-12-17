@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ConnectionLostError, HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type TestApp, testApp } from '../testing.ts';
+import { type TestApp, testApp } from '../../testing.ts';
 
 const KEY = '-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-key-line\n-----END OPENSSH PRIVATE KEY-----\n';
 const HOST_KEY = `SHA256:${'a'.repeat(43)}`;

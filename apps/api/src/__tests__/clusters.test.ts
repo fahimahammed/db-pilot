@@ -4,8 +4,8 @@ import { ConnectionLostError } from '@dbpilot/core';
 import { FakeServer } from '@dbpilot/cluster/testing';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { poolSize } from './routes/clusters.ts';
-import { type TestApp, testApp } from './testing.ts';
+import { poolSize } from '../routes/clusters.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 let t: TestApp;
 let server: FakeServer;

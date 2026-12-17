@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { ClusterStore } from './cluster-store.ts';
-import { assertNoLiveLease, openDatabase } from './database.ts';
-import { MIGRATIONS } from './migrations.ts';
-import { ServerStore } from './server-store.ts';
+import { ClusterStore } from '../cluster-store.ts';
+import { assertNoLiveLease, openDatabase } from '../database.ts';
+import { MIGRATIONS } from '../migrations.ts';
+import { ServerStore } from '../server-store.ts';
 
 let root: string;
 let dir: string;
@@ -108,7 +108,7 @@ test('audit records cannot be changed or deleted', () => {
 });
 
 test('several processes can open a new data folder at once', { timeout: 60_000 }, async () => {
-  const code = `import(${JSON.stringify(new URL('./database.ts', import.meta.url).href)})
+  const code = `import(${JSON.stringify(new URL('../database.ts', import.meta.url).href)})
     .then((m) => {
       while (Date.now() < Number(process.argv[2])); // all processes start at the same moment
       m.openDatabase(process.argv[1]).close();

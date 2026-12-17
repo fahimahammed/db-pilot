@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { sbom } from './sbom.ts';
+import { sbom } from '../sbom.ts';
 
 const LOCK = `---
 lockfileVersion: '9.0'

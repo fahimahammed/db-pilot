@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ClusterBusyError, type NewOperation } from '@dbpilot/core';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type Database, openDatabase } from './database.ts';
-import { SqliteOperationStore } from './operation-store.ts';
+import { type Database, openDatabase } from '../database.ts';
+import { SqliteOperationStore } from '../operation-store.ts';
 
 let dir: string;
 let db: Database;

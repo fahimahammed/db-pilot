@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { FakeNetwork, FakeServer } from '@dbpilot/cluster/testing';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 let t: TestApp;
 let net: FakeNetwork;

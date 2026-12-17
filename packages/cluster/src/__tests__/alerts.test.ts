@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AlertStore, type Database, KeyRing, openDatabase } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { Alerter, type ClusterView, compose, type Message, problemsOf } from './alerts.ts';
-import { secretContext } from './tools.ts';
+import { Alerter, type ClusterView, compose, type Message, problemsOf } from '../alerts.ts';
+import { secretContext } from '../tools.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;

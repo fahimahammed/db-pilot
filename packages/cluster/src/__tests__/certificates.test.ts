@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect, createServer } from 'node:tls';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { createAuthority, issueMemberCertificate } from './certificates.ts';
+import { createAuthority, issueMemberCertificate } from '../certificates.ts';
 
 const DAY = 86_400_000;
 const now = Date.UTC(2026, 11, 16, 12);

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Database, KeyRing, openDatabase } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { checkHeartbeatUrl, Heartbeat } from './heartbeat.ts';
+import { checkHeartbeatUrl, Heartbeat } from '../heartbeat.ts';
 
 let dir: string;
 let db: Database;

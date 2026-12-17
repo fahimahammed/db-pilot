@@ -4,8 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { signRelease } from '../packages/core/src/release.ts';
-import { installerFor } from './installer.ts';
+import { signRelease } from '../../packages/core/src/release.ts';
+import { installerFor } from '../installer.ts';
 
 /** An OpenSSL that can verify Ed25519 with -rawin: version 3 or newer, not LibreSSL. */
 const openssl = ['openssl', '/opt/homebrew/bin/openssl', '/usr/local/opt/openssl/bin/openssl'].find((bin) => {
@@ -39,7 +39,7 @@ beforeEach(() => {
   const app = join(work, 'dbpilot-1.2.0');
   mkdirSync(join(app, 'scripts', 'systemd'), { recursive: true });
   for (const unit of ['dbpilot.service', 'dbpilot-update.service', 'dbpilot-update.path']) {
-    writeFileSync(join(app, 'scripts', 'systemd', unit), readFileSync(join(import.meta.dirname, 'systemd', unit)));
+    writeFileSync(join(app, 'scripts', 'systemd', unit), readFileSync(join(import.meta.dirname, '..', 'systemd', unit)));
   }
   writeFileSync(join(app, 'VERSION'), '1.2.0\n');
   execFileSync('tar', ['-czf', join(release, 'dbpilot-1.2.0-linux-x64.tar.gz'), '-C', work, 'dbpilot-1.2.0']);

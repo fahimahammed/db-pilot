@@ -1,6 +1,6 @@
 import { SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { PASSWORD, SETUP_CODE, type TestApp, testApp } from '../testing.ts';
+import { PASSWORD, SETUP_CODE, type TestApp, testApp } from '../../testing.ts';
 
 let t: TestApp;
 let store: SqliteOperationStore;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 /**
  * Who may call each route: - nobody signed in, p pending, v viewer, o operator, O owner,

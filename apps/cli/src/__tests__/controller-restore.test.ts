@@ -5,7 +5,7 @@ import { FakeBucket } from '@dbpilot/backup/testing';
 import { activateControllerStorage, ControllerBackup, saveControllerStorage } from '@dbpilot/cluster';
 import { AccessStore, AuditStore, KeyRing, openDatabase, readServerKey, sealServerKey, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { controllerRestore, type RestoreDeps } from './controller-restore.ts';
+import { controllerRestore, type RestoreDeps } from '../controller-restore.ts';
 
 let dir: string;
 let bucket: FakeBucket;

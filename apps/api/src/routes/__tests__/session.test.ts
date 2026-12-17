@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { codeAt } from '../auth/totp.ts';
-import { PASSWORD, SETUP_CODE, type TestApp, testApp } from '../testing.ts';
+import { codeAt } from '../../auth/totp.ts';
+import { PASSWORD, SETUP_CODE, type TestApp, testApp } from '../../testing.ts';
 
 let t: TestApp;
 beforeEach(async () => { t = await testApp(); });

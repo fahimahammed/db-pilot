@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { redact } from './redact.ts';
+import { redact } from '../redact.ts';
 
 test('redact hides every copy of each secret', () => {
   expect(redact('pw=abc123 again abc123', ['abc123'])).toBe('pw=[hidden] again [hidden]');

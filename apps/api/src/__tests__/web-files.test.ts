@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
-import { loadWebFiles } from './web-files.ts';
+import { type TestApp, testApp } from '../testing.ts';
+import { loadWebFiles } from '../web-files.ts';
 
 let dir: string;
 let t: TestApp;

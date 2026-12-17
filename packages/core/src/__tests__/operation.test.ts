@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canTransition } from './operation.ts';
+import { canTransition } from '../operation.ts';
 
 test.each([
   ['planned', 'running'], ['planned', 'cancelled'],

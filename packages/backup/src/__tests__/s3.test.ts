@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { checkEndpoint, S3Bucket, signedHeaders, testAccess } from './s3.ts';
-import { FakeBucket } from './testing.ts';
+import { checkEndpoint, S3Bucket, signedHeaders, testAccess } from '../s3.ts';
+import { FakeBucket } from '../testing.ts';
 
 const CREDENTIALS = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY' };
 const bucketOn = (storage: FakeBucket) =>

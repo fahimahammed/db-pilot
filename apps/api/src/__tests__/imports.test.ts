@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { FakeServer } from '@dbpilot/cluster/testing';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 let t: TestApp;
 let dir: string;

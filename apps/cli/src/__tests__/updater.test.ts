@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signRelease } from '@dbpilot/core';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { readRequest, runUpdate, type UpdaterDeps } from './updater.ts';
+import { readRequest, runUpdate, type UpdaterDeps } from '../updater.ts';
 
 const keyPair = () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');

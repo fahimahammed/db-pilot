@@ -2,8 +2,8 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { type Database, openDatabase } from './database.ts';
-import { KeyRing } from './key-ring.ts';
+import { type Database, openDatabase } from '../database.ts';
+import { KeyRing } from '../key-ring.ts';
 
 let dir: string;
 let db: Database;

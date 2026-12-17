@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
 import { AccessStore, AuditStore, type Database, KeyRing, openDatabase, sealServerKey, ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type CliDeps, keyRecover, serverAdd, serverCheck, serverList, userReset } from './commands.ts';
+import { type CliDeps, keyRecover, serverAdd, serverCheck, serverList, userReset } from '../commands.ts';
 
 const KEY = 'PRIVATE-KEY-CONTENT-123';
 const OUTPUT: Record<string, string> = {

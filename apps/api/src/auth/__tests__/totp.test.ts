@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { matchTotp, newTotpSecret, otpauthUrl } from './totp.ts';
+import { matchTotp, newTotpSecret, otpauthUrl } from '../totp.ts';
 
 // RFC 6238 appendix B, SHA-1 key "12345678901234567890", last 6 digits.
 const RFC = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';

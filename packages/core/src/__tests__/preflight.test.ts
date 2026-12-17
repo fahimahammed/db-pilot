@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import type { RemoteSession } from './ports.ts';
-import { collectFacts, evaluatePreflight, type HostFacts } from './preflight.ts';
+import type { RemoteSession } from '../ports.ts';
+import { collectFacts, evaluatePreflight, type HostFacts } from '../preflight.ts';
 
 const good: HostFacts = {
   osId: 'ubuntu', osVersion: '24.04', arch: 'x86_64', kernel: '6.8.0-50-generic',

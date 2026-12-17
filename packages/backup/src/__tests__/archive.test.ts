@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'vitest';
-import { Archive } from './archive.ts';
-import { R2Locks, lockRules, proveLock, r2Account } from './locks.ts';
-import { S3Bucket } from './s3.ts';
-import { FakeBucket, writeBackup, writeOplog } from './testing.ts';
+import { Archive } from '../archive.ts';
+import { R2Locks, lockRules, proveLock, r2Account } from '../locks.ts';
+import { S3Bucket } from '../s3.ts';
+import { FakeBucket, writeBackup, writeOplog } from '../testing.ts';
 
 const ACCOUNT = 'a'.repeat(32);
 let storage: FakeBucket;

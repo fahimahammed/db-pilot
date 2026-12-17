@@ -96,7 +96,7 @@
 
 **Files:** `apps/api/src/routes/upkeep.ts`, clusters routes. Routes: alert settings and tests (owner), alert list, logs (operator), maintenance and `POST …/update` (operator; one server needs `acceptDowntime`), controller version and update request (owner).
 
-- [x] Every route in `access.test.ts`; secrets are never returned
+- [x] Every route in `apps/api/src/__tests__/access.test.ts`; secrets are never returned
 
 ### Task 8: Console
 

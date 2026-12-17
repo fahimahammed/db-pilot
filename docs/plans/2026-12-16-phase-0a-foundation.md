@@ -56,7 +56,7 @@ Each package has an `src/index.ts` that exports its public names, and `"exports"
 
 **Files:**
 - Create: the four workspace files, `.node-version` (content `26`), `packages/core/package.json`, `packages/core/src/{index,operation,ports,redact}.ts`
-- Test: `packages/core/src/operation.test.ts`, `packages/core/src/redact.test.ts`
+- Test: `packages/core/src/__tests__/operation.test.ts`, `packages/core/src/__tests__/redact.test.ts`
 
 **Interfaces:**
 - Produces:
@@ -145,7 +145,7 @@ test('redact hides the longest secret first', () => {
 
 **Files:**
 - Create: `packages/store/package.json`, `packages/store/src/{index,database}.ts`
-- Test: `packages/store/src/database.test.ts`
+- Test: `packages/store/src/__tests__/database.test.ts`
 
 **Interfaces:**
 - Produces: `openDatabase(dataDir: string): Database` (the `better-sqlite3` type). It creates `<dataDir>/dbpilot.db` and applies migrations.
@@ -209,7 +209,7 @@ CREATE TABLE controller_lease (
 
 **Files:**
 - Create: `packages/store/src/operation-store.ts`
-- Test: `packages/store/src/operation-store.test.ts`
+- Test: `packages/store/src/__tests__/operation-store.test.ts`
 
 **Interfaces:**
 - Consumes: `OperationStore`, `canTransition`, `ClusterBusyError`, `openDatabase`
@@ -271,7 +271,7 @@ test('only one controller holds the lease until it expires', () => {
 
 **Files:**
 - Create: `packages/core/src/runner.ts`
-- Test: `packages/core/src/runner.test.ts`, using an in-memory `OperationStore` in `packages/core/src/testing.ts`
+- Test: `packages/core/src/__tests__/runner.test.ts`, using an in-memory `OperationStore` in `packages/core/src/testing.ts`
 
 **Interfaces:**
 - Consumes: `OperationStore`, `ConnectionLostError`, `redact`
@@ -339,7 +339,7 @@ set 'succeeded'
 
 **Files:**
 - Create: `packages/ssh/package.json`, `packages/ssh/src/{index,ssh}.ts`
-- Test: `packages/ssh/src/ssh.test.ts`, using an `ssh2.Server` on `127.0.0.1` with a key from `ssh2.utils.generateKeyPairSync('ed25519')`
+- Test: `packages/ssh/src/__tests__/ssh.test.ts`, using an `ssh2.Server` on `127.0.0.1` with a key from `ssh2.utils.generateKeyPairSync('ed25519')`
 
 **Interfaces:**
 - Consumes: `RemoteSession`, `ConnectionLostError`, `HostKeyMismatchError`
@@ -376,7 +376,7 @@ export function openSsh(t: SshTarget, expectedFingerprint: string): Promise<Remo
 
 **Files:**
 - Create: `packages/core/src/preflight.ts`
-- Test: `packages/core/src/preflight.test.ts`
+- Test: `packages/core/src/__tests__/preflight.test.ts`
 
 **Interfaces:**
 - Consumes: `RemoteSession`
@@ -456,7 +456,7 @@ Also test `collectFacts` with a fake session: `reads a real Ubuntu 24.04 server`
 
 **Files:**
 - Create: `packages/store/src/server-store.ts`, `apps/cli/package.json`, `apps/cli/src/{main,commands}.ts`
-- Test: `packages/store/src/server-store.test.ts`, `apps/cli/src/commands.test.ts`
+- Test: `packages/store/src/__tests__/server-store.test.ts`, `apps/cli/src/__tests__/commands.test.ts`
 
 **Interfaces:**
 - Consumes: everything above

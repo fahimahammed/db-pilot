@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { KeyRing } from '@dbpilot/store';
 import { join } from 'node:path';
-import { PASSWORD, type TestApp, testApp } from '../testing.ts';
+import { PASSWORD, type TestApp, testApp } from '../../testing.ts';
 
 let t: TestApp;
 let owner: ReturnType<TestApp['user']>;

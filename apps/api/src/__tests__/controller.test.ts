@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccessStore, AuditStore, openDatabase, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { type Controller, type ControllerOptions, startController } from './controller.ts';
+import { type Controller, type ControllerOptions, startController } from '../controller.ts';
 
 let dir: string;
 let printed: string[];

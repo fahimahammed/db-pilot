@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ClusterBusyError, ConnectionLostError, type OperationStatus, type StepStatus } from './operation.ts';
-import { runOperation, type Step } from './runner.ts';
-import { MemoryOperationStore } from './testing.ts';
+import { ClusterBusyError, ConnectionLostError, type OperationStatus, type StepStatus } from '../operation.ts';
+import { runOperation, type Step } from '../runner.ts';
+import { MemoryOperationStore } from '../testing.ts';
 
 type Check = Awaited<ReturnType<Step['check']>>;
 interface FakeStep extends Step {

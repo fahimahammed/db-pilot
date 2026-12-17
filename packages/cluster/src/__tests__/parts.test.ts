@@ -2,12 +2,12 @@ import { createServer } from 'node:tls';
 import { ConnectionLostError } from '@dbpilot/core';
 import { BSON } from 'mongodb';
 import { describe, expect, test } from 'vitest';
-import { parseAllowed, parseSshConnection } from './addresses.ts';
-import { createAuthority, issueMemberCertificate } from './certificates.ts';
-import { Cloudflare, recordsFor } from './dns.ts';
-import { parseHost } from './metrics.ts';
-import { connectMongo } from './mongo.ts';
-import { HOST_SAMPLE } from './testing.ts';
+import { parseAllowed, parseSshConnection } from '../addresses.ts';
+import { createAuthority, issueMemberCertificate } from '../certificates.ts';
+import { Cloudflare, recordsFor } from '../dns.ts';
+import { parseHost } from '../metrics.ts';
+import { connectMongo } from '../mongo.ts';
+import { HOST_SAMPLE } from '../testing.ts';
 
 describe('allowed addresses', () => {
   test.each([

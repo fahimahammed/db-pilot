@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConflictError, NotFoundError } from '@dbpilot/core';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { AccessStore, type User } from './access-store.ts';
-import { AuditStore } from './audit-store.ts';
-import { type Database, openDatabase } from './database.ts';
+import { AccessStore, type User } from '../access-store.ts';
+import { AuditStore } from '../audit-store.ts';
+import { type Database, openDatabase } from '../database.ts';
 
 let dir: string;
 let db: Database;

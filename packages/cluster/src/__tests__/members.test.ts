@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { availability, describeSet, type MemberHealth, placement, type SetMember, wantedVoters, whyNotChange } from './members.ts';
+import { availability, describeSet, type MemberHealth, placement, type SetMember, wantedVoters, whyNotChange } from '../members.ts';
 
 const member = (id: number, changes: Partial<SetMember> = {}): SetMember =>
   ({ id, name: `n${id + 1}`, host: `10.0.0.${id}:27017`, votes: true, state: id === 0 ? 'primary' : 'secondary', lagSeconds: 0, ...changes });

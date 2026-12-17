@@ -3,8 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { hashPassword } from './auth/password.ts';
-import { PASSWORD, type TestApp, testApp } from './testing.ts';
+import { hashPassword } from '../auth/password.ts';
+import { PASSWORD, type TestApp, testApp } from '../testing.ts';
 
 // Rights can end while a request is still running. Nothing may be saved after that.
 

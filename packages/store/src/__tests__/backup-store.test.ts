@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type BackupSettings, BackupStore, CONTROLLER } from './backup-store.ts';
-import { type Database, openDatabase } from './database.ts';
+import { type BackupSettings, BackupStore, CONTROLLER } from '../backup-store.ts';
+import { type Database, openDatabase } from '../database.ts';
 
 let dir: string;
 let db: Database;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 let t: TestApp;
 beforeEach(async () => { t = await testApp(); });
@@ -9,7 +9,7 @@ test('health needs no sign-in', async () =>
   expect(await t.call('GET', '/api/health')).toMatchObject({ status: 200, body: { ok: true, version: 'dev' } }));
 
 test('a route without an access rule cannot be added', async () => {
-  const { buildApp } = await import('./app.ts');
+  const { buildApp } = await import('../app.ts');
   const app = buildApp({
     db: t.db, keys: t.keys, setupCode: null, publicUrl: null, web: null, now: Date.now, logger: false,
     ssh: { scanHostKey: async () => '', openSsh: async () => { throw new Error(); } },

@@ -59,7 +59,7 @@
 
 ### Task 2: Serve the console
 
-**Files:** create `apps/api/src/web-files.ts`, `apps/api/src/web-files.test.ts`; modify `app.ts`, `controller.ts`, `main.ts`.
+**Files:** create `apps/api/src/web-files.ts`, `apps/api/src/__tests__/web-files.test.ts`; modify `app.ts`, `controller.ts`, `main.ts`.
 
 **Produces:** `loadWebFiles(dir: string): WebFiles | null`; `AppDeps.web: WebFiles | null`.
 

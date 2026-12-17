@@ -3,7 +3,7 @@ import { type AddressInfo, connect, createServer, type Server as TcpServer, type
 import { ConnectionLostError, HostKeyMismatchError, type RemoteSession } from '@dbpilot/core';
 import ssh2, { type Connection, type ServerChannel } from 'ssh2';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { fingerprint, openSsh, scanHostKey } from './ssh.ts';
+import { fingerprint, openSsh, scanHostKey } from '../ssh.ts';
 
 /** ssh2 1.17 generates a malformed key about once in 400 times, so try again when it does. */
 const newKey = () => {

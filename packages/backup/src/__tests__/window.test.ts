@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { type BaseBackup, type Chunk, expired, restorable } from './window.ts';
+import { type BaseBackup, type Chunk, expired, restorable } from '../window.ts';
 
 const DAY = 86_400;
 const base = (at: number, more: Partial<BaseBackup> = {}): BaseBackup => ({

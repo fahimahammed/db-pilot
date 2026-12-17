@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { hashPassword, verifyPassword } from './password.ts';
+import { hashPassword, verifyPassword } from '../password.ts';
 
 test('accepts only the right password', async () => {
   const hash = await hashPassword('correct horse battery');

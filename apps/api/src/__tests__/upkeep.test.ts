@@ -5,7 +5,7 @@ import { MONGODB_VERSIONS } from '@dbpilot/cluster';
 import { FakeServer } from '@dbpilot/cluster/testing';
 import { AlertStore, ServerStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { type TestApp, testApp } from './testing.ts';
+import { type TestApp, testApp } from '../testing.ts';
 
 let t: TestApp;
 let server: FakeServer;

@@ -1,6 +1,6 @@
 import type { Maintenance } from '@dbpilot/store';
 import { describe, expect, test } from 'vitest';
-import { decide, windowStart } from './maintenance.ts';
+import { decide, windowStart } from '../maintenance.ts';
 
 const HOUR = 3_600_000;
 // Tuesday, 2026-12-15, 03:00 UTC.

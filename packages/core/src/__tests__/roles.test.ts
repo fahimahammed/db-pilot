@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { lowerRole } from './roles.ts';
+import { lowerRole } from '../roles.ts';
 
 test.each([
   ['owner', 'viewer', 'viewer'], ['viewer', 'owner', 'viewer'],
