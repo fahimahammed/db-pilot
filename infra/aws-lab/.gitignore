@@ -4,3 +4,5 @@ __pycache__/
 .state/
 # Local AWS credentials and config (see README)
 .aws/
+# Generated SSH config (make ssh-config)
+.ssh_config

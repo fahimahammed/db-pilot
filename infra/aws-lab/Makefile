@@ -1,4 +1,4 @@
-.PHONY: set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
+.PHONY: servers ssh-config set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
 
 # Everything stays inside this project: venv/, ../../.tools/pulumi, .aws/, .state/
 HERE        := $(CURDIR)
@@ -36,6 +36,7 @@ help:
 	@echo " make up              - pulumi up (creates the 4 servers, costs money)"
 	@echo " make status          - stack, outputs and running instances"
 	@echo " make shell           - shell with PATH, AWS_* and PULUMI_* set for this folder"
+	@echo " make servers         - create the key on control and open db1, db2, db3 with it"
 	@echo " make ssh             - SSH to the control server"
 	@echo " make destroy         - destroy all AWS resources (stops billing)"
 	@echo " make clean           - remove venv, caches (not .state, not .aws)"
@@ -172,6 +173,18 @@ outputs:
 shell: state
 	@echo "--> Shell with the lab settings. Type exit to leave."
 	@$${SHELL:-/bin/bash}
+
+# Writes .ssh_config so that "ssh -F .ssh_config db1" jumps through control with the lab key
+ssh-config:
+	@printf '%s\n' \
+	  "Host *" "  User ubuntu" "  IdentityFile $(KEY)" "  IdentitiesOnly yes" "  StrictHostKeyChecking accept-new" "" \
+	  "Host control" "  HostName $$($(PULUMI) stack output control_public_ip)" "" > .ssh_config
+	@for n in db1 db2 db3; do printf '%s\n' "Host $$n" "  HostName $$($(PULUMI) stack output $${n}_private_ip)" "  ProxyJump control" "" >> .ssh_config; done
+	@echo "--> Wrote .ssh_config. Use: ssh -F .ssh_config control|db1|db2|db3"
+
+# One key on control opens db1, db2 and db3 as user dbpilot (needs make ssh-config first)
+servers: ssh-config
+	@./prepare-servers.sh
 
 ssh:
 	@ssh -i "$(KEY)" ubuntu@$$($(PULUMI) stack output control_public_ip)

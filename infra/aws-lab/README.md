@@ -104,7 +104,7 @@ Needs `AWS_CONFIG_FILE=$PWD/.aws/config AWS_SHARED_CREDENTIALS_FILE=$PWD/.aws/cr
 ```bash
 make outputs
 make ssh
-ssh -i ~/.ssh/dbpilot-lab -J ubuntu@<CONTROL_PUBLIC_IP> ubuntu@<DB_PRIVATE_IP>   # a database server
+make ssh-config && ssh -F .ssh_config db1   # a database server (db1, db2, db3)
 ```
 
 The first time, SSH asks you to trust the fingerprint. Type `yes`.
