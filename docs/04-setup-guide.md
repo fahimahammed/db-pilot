@@ -7,7 +7,7 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | Works from source. The packaged release is *target* |
+| D. Run dbpilot on the control VPS | From source, or from a signed release with the installer. The installer was not tried on a real VPS yet |
 | E. Create your first database | One node works, not yet tried on a real VPS. Three nodes are *target*, Phase 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.
@@ -209,9 +209,27 @@ Then open `http://localhost:3000` on your PC. Keep the terminal open while you u
 
 If port 3000 is in use on your PC, use `ssh -L 3001:127.0.0.1:3000 ...` and open `http://localhost:3001`.
 
-### Packaged release
+### Signed release
 
-*Target: Phase 4.* The installer, HTTPS and your own address such as `dbpilot.example.com` are covered in [Production deployment](./06-production-deployment.md).
+On a fresh Ubuntu 24.04 x86_64 control VPS, with a domain such as `dbpilot.example.com` that points to it and ports 80 and 443 open:
+
+```bash
+v=1.0.0
+curl -fLO "https://github.com/fahimahammed/db-pilot/releases/download/v$v/install.sh"
+sudo sh install.sh --domain dbpilot.example.com "$v"
+```
+
+The installer checks the signature of the release and every file in it before it changes anything. It installs Caddy, a `dbpilot` user, the release with its own Node.js in `/opt/dbpilot`, and the services `dbpilot` and `dbpilot-update.path`. It prints a setup code. Open `https://dbpilot.example.com/` and enter it.
+
+It refuses another Ubuntu, a server where dbpilot is already installed, and a Caddyfile with sites of its own. It never touches `/var/lib/dbpilot` of an earlier installation.
+
+| Task | Command |
+|---|---|
+| Run a CLI command | `sudo -u dbpilot dbpilot <command>` |
+| Update | `sudo dbpilot-update 1.1.0`, or **Users** in the console |
+| Read its log | `journalctl --unit dbpilot.service` |
+
+More in [Production deployment](./06-production-deployment.md).
 
 ### Move to a new control VPS
 

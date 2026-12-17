@@ -1,6 +1,6 @@
 # 6. Production deployment
 
-> **Target: do not use yet.** This becomes valid when Phase 4 passes its gate. It also defines what Phase 4 must deliver. dbpilot commands here are the planned interface.
+> **Built, not yet proven.** Phase 4 is built, but tests 4.0 to 4.8 of the [testing guide](./05-human-testing-guide.md) and the outside security review have not passed. Do not put data here that you cannot lose until they do.
 
 ## The minimum production setup
 
@@ -54,12 +54,13 @@ Because of `nofail`, the server still boots if the volume is missing. dbpilot mu
 ## Step 2: Install the controller
 
 1. Create an Ubuntu 24.04 VPS and turn on automatic security updates.
-2. Download the signed release, verify its signature, then run the installer.
-3. Open `https://dbpilot.example.com` and create the owner account.
+2. Point `dbpilot.example.com` to it, then run the installer as in [setup guide, section D](./04-setup-guide.md#signed-release). It checks the signature and every file before it installs anything.
+3. Open `https://dbpilot.example.com` and create the owner account with the setup code it printed.
 4. Turn on 2FA and save the backup codes.
 5. Download the recovery key and store it offline in two places.
 6. Add a second Owner, so one lost phone does not lock everyone out.
-7. Set up the controller backup, email and heartbeat. Send a test of each.
+7. Set up the controller backup. Under **Alerts**, set up email and the heartbeat, and send a test message.
+8. On each database page, choose a weekly update window when your traffic is lowest.
 
 **Stop if any test message does not arrive.** An untested alert is not an alert.
 

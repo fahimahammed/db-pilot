@@ -14,7 +14,7 @@
 
 | Topic | Choice | Why | Rejected |
 |---|---|---|---|
-| Packaging (chosen by the owner, 2026-12-17) | Native: a systemd service, Node in `/opt/dbpilot/node`, each version in `/opt/dbpilot/releases/<version>`, `current` is a link | No Docker anywhere. A rollback switches a link | Docker Compose, as dbpilot.md said before |
+| Packaging (chosen by the owner, 2026-12-17) | Native: a systemd service, each version with its own Node in `/opt/dbpilot/releases/<version>/node`, each version in `/opt/dbpilot/releases/<version>`, `current` is a link | No Docker anywhere. A rollback switches a link | Docker Compose, as dbpilot.md said before |
 | Logs (chosen by the owner) | Read on demand: the helper reads the end of the MongoDB log or the journal of `pbm-agent`. Operation events are kept in SQLite | Nothing new runs on the servers | VictoriaLogs and Vector |
 | Email (chosen by the owner) | SMTP with `nodemailer`, password sealed like other secrets | Works with every provider | One provider's HTTP API |
 | Which problems are alerts | Server away, no primary, reduced or stopped, new primary, delay over 30 s, disk over 80%, failed operation, backup problem or gap, certificate within 14 days of its end, update skipped | FR-42's list, plus what an operator must act on | Every metric |
@@ -57,46 +57,46 @@
 
 **Files:** `packages/store/src/{migrations,alert-store,settings-store}.ts`. **Produces:** migration 6 with `alert_settings`, `alerts`, `maintenance`, `operation_events`; `AlertStore.{settings, save, open, sync, unsent, markSent}`; `ClusterStore.{maintenance, setMaintenance}`; operation events.
 
-- [ ] A problem is opened once and closed once; an unsent email stays in the list
-- [ ] Settings with sealed secrets round-trip
+- [x] A problem is opened once and closed once; an unsent email stays in the list
+- [x] Settings with sealed secrets round-trip
 
 ### Task 2: Helper
 
 **Files:** `helper/{install,logs}.go`. `mongodb.install` with a newer tested version upgrades held packages and marks a restart. New `logs.read {service, minutes, contains, lines}`.
 
-- [ ] Older or other-major versions are refused; the running MongoDB is not stopped by the install
-- [ ] Logs: only known services, at most 2000 lines, plain text, filter is a plain string
+- [x] Older or other-major versions are refused; the running MongoDB is not stopped by the install
+- [x] Logs: only known services, at most 2000 lines, plain text, filter is a plain string
 
 ### Task 3: Rolling update operation
 
 **Files:** `packages/cluster/src/{member-steps,operations,worker,create}.ts`. **Produces:** operation `update` (param `version`), `planUpdate`.
 
-- [ ] Secondaries first, one at a time, primary last after it handed over; lost connection at every command
-- [ ] Stops at an unhealthy server, and the others stay on the old version
+- [x] Secondaries first, one at a time, primary last after it handed over; lost connection at every command
+- [x] Stops at an unhealthy server, and the others stay on the old version
 
 ### Task 4: Maintenance window
 
 **Files:** `packages/cluster/src/maintenance.ts`, monitor. **Produces:** `dueUpdate(cluster, settings, now)`, automatic `update` in the window.
 
-- [ ] Runs once in its hour; skips and alerts when not healthy, without backup, or with one server without permission
+- [x] Runs once in its hour; skips and alerts when not healthy, without backup, or with one server without permission
 
 ### Task 5: Alerts and email
 
 **Files:** `packages/cluster/src/{alerts,mail}.ts`, monitor. **Produces:** `problemsOf(...)`, `Alerter.round()`, `sendTest()`.
 
-- [ ] Two rounds before an alert, no primary at once, one email with new and solved, retry after a mail error, reminder after 24 h
+- [x] Two rounds before an alert, no primary at once, one email with new and solved, retry after a mail error, reminder after 24 h
 
 ### Task 6: Heartbeat
 
 **Files:** `packages/cluster/src/heartbeat.ts`. Every minute while the monitor finished a round in the last 2 minutes.
 
-- [ ] HTTPS only, private and controller addresses refused, the URL is never logged
+- [x] HTTPS only, private and controller addresses refused, the URL is never logged
 
 ### Task 7: API
 
-**Files:** `apps/api/src/routes/{alerts,logs,updates}.ts`, clusters routes. Routes: alert settings and tests (owner), alert list, logs (operator), maintenance and `POST …/update` (operator; one server needs `acceptDowntime`), controller version and update request (owner).
+**Files:** `apps/api/src/routes/upkeep.ts`, clusters routes. Routes: alert settings and tests (owner), alert list, logs (operator), maintenance and `POST …/update` (operator; one server needs `acceptDowntime`), controller version and update request (owner).
 
-- [ ] Every route in `access.test.ts`; secrets are never returned
+- [x] Every route in `access.test.ts`; secrets are never returned
 
 ### Task 8: Console
 
@@ -106,19 +106,19 @@ Alerts page (email, heartbeat, tests, open problems), Logs page, maintenance and
 
 **Files:** `scripts/{release,signing-key}.ts`, `packages/core/src/release.ts`, `release-key.pem`. **Produces:** `dist/release/<version>/` with tarball, `manifest.json`, `manifest.sig`, `sbom.json`, `install.sh`.
 
-- [ ] Verification refuses a changed file, a changed manifest, another key
+- [x] Verification refuses a changed file, a changed manifest, another key
 
 ### Task 10: Installer
 
 **Files:** `scripts/install.sh`. Tested with stub commands under a fake root.
 
-- [ ] Verifies before it installs, refuses another Ubuntu, never overwrites an existing data folder, prints the setup code
+- [x] Verifies before it installs, refuses another Ubuntu, never overwrites an existing data folder, prints the setup code
 
 ### Task 11: Self-update
 
 **Files:** `apps/cli/src/updater.ts`, systemd units in `scripts/systemd/`.
 
-- [ ] Signature, checksum and "newer" are checked; a failed health check puts the old version and the old database back
+- [x] Signature, checksum and "newer" are checked; a failed health check puts the old version and the old database back
 
 ### Task 12: CI
 
@@ -131,3 +131,21 @@ dbpilot.md decisions and tech stack, 02, 04 (install), 05 (B4), 06 (no longer *t
 ## What only a real server can prove
 
 Caddy getting a certificate, the installer on a fresh Ubuntu 24.04, apt upgrading PSMDB while it runs, a real SMTP provider, the outside heartbeat service, systemd restarts and rollback, GitHub's release upload. Tests 4.1 to 4.6 of the [testing guide](../05-human-testing-guide.md), the security review (SEC-10) and the 30-day trial are for people.
+
+## Changed while building
+
+| What | Planned | Built | Why |
+|---|---|---|---|
+| Node.js | One `/opt/dbpilot/node` | Inside each release, `releases/<version>/node` | A rollback switches dbpilot and its Node in one step |
+| The first primary | Every new primary is an event | Only a change from a known primary is emailed | The first election of a new database is its start, not a failover |
+| Updater files | In `/var/lib/dbpilot/update` | Request there; result and database copies in root-owned `/var/lib/dbpilot-update` | The `dbpilot` user cannot plant a link that root then writes through |
+| Which version | The controller looks for new releases | The owner enters a version; the updater checks that it is signed and newer | No release feed to trust or poll |
+| An existing Caddyfile | Kept beside the new one | Ubuntu's default is kept beside it; one with other sites stops the installer | Moving it would take those sites offline |
+| Server logs | Operators | Operators and owners. Viewers see alerts and the operation history | Server logs can hold client addresses and query text |
+| Downtime in a window | Owner only | Only an owner can turn it on; an operator can then change the hour | It is a business decision, the hour is not |
+| `/api/health` | `{ ok }` | `{ ok, version }` | The updater waits for the new version, not only for an answer |
+| Signing key | Made during the build | Not made. Run `node scripts/signing-key.ts <outside the repository>` once and commit `release-key.pem` | The private key must be made and kept by its owner |
+| CI actions | Pinned | Pinned by version tag, not by commit | Commit hashes could not be checked here. Pin them before the first release |
+
+**Known limit.** A MongoDB patch that needs a newer helper installs that helper with `install-helper`, which needs full sudo on a server whose helper is older. Until a signed helper can replace itself, give the server full sudo for that update or install the helper by hand.
+

@@ -18,7 +18,8 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 | Logging | Pino | 10.4 | Structured, with redaction | |
 | Console | React, Vite, TanStack Query, Tailwind | 19.3, 8.4, 5.108, 4.3 | Mature and common | |
 | HTTPS | Caddy | 2.x | Automatic certificates | Nginx: manual certificates |
-| Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert | Pin in Phase 4 | Light enough for a small VPS | Prometheus with Loki: more memory and parts |
+| Email | Nodemailer | 10.6 | SMTP with TLS, from any provider | A provider's own API: one more account to depend on |
+| Metrics and logs | Built in: checks every minute, logs read on demand | | No extra service to run | VictoriaMetrics with VictoriaLogs: more parts to run and protect. Decision D13 |
 | CLI | Commander | 15.1 | Common and small | |
 | Tests | Vitest, Playwright | 5.1, 1.66 | Fast unit tests and real browser tests. The test browser is kept in the project folder | |
 
@@ -31,20 +32,19 @@ Versions were checked on 2026-12-16. Lock exact versions in `pnpm-lock.yaml` and
 | Backup | Percona Backup for MongoDB | 2.17 (2.17.1 available) | The only tested backup path |
 | Migration | Percona ClusterSync | 1.x | Live copy into Percona Server |
 | Firewall | nftables | Ubuntu package | Built in. Uses default deny |
-| Metrics | `node_exporter`, Percona `mongodb_exporter`, `vmagent` | Pin in Phase 4 | Pushes out, so no extra open port |
-| Logs | Vector | Pin in Phase 4 | Filters secrets before sending |
 | Helper | Go static binary, standard library only | Go 1.27.5 | Fixed list of root operations |
 
 ## How it runs on the control VPS
 
-| | While building (Phases 0 to 3) | Packaged release (Phase 4 on) |
+| | While building | Signed release |
 |---|---|---|
-| dbpilot | From source with `pnpm` | Docker Compose release |
-| Console access | SSH tunnel from your PC | HTTPS through Caddy |
-| Metrics tools | None. dbpilot reads current values over SSH | Included |
-| State file | `~/.dbpilot/dbpilot.db` | `/var/lib/dbpilot/dbpilot.db` |
+| dbpilot | From source with `pnpm` | systemd service `dbpilot`, from `/opt/dbpilot/current` with its own Node.js 26.13.0 |
+| Console access | SSH tunnel from your PC | HTTPS through Caddy, from Ubuntu's package |
+| Metrics | Checks every minute | The same |
+| State file | `~/.dbpilot/dbpilot.db` | `/var/lib/dbpilot/dbpilot.db`, master key in `/etc/dbpilot/keys/` |
+| Updates | `git pull` | `dbpilot-update` or the console. Checks the signature, copies the database, and goes back when the new version does not start |
 
-MongoDB never runs in Docker. It always runs as a normal Ubuntu service on the database servers.
+Nothing runs in Docker: not dbpilot, and not MongoDB. Releases are signed with Ed25519 and come with a CycloneDX bill of materials (`sbom.json`).
 
 ## Checked so far
 

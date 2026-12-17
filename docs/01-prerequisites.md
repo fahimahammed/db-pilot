@@ -108,9 +108,8 @@ Never open 27017 to `0.0.0.0/0`.
 | pnpm | 12 | ✅ for coding | ✅ | Phase 0 |
 | `mongosh` | 2.x | ✅ for tests | | Phase 1 |
 | Go | 1.27 | | | `pnpm build` downloads it into the project folder. Install nothing |
-| Docker Engine | Current stable release | | ✅ | Phase 4, for the packaged release |
 
-Docker is **not** needed on your PC.
+Docker is **not** needed, on your PC or on any server. The release installs as a normal systemd service and brings its own Node.js.
 
 ## Ready checklist
 

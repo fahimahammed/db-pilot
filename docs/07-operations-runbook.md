@@ -1,6 +1,6 @@
 # 7. Operations runbook
 
-> R3, R4, R5, R7 and R8 work for one-node databases, but were not tried on real servers yet. Everything about several nodes and alerts by email is *target*. The safety rules apply to any MongoDB replica set today.
+> Everything here is built, but was not tried on real servers yet. The safety rules apply to any MongoDB replica set today.
 
 ## First five minutes
 
@@ -129,6 +129,27 @@ The restore operation of dbpilot does all of this alone, and continues after a l
 3. On `done`, restart `mongod` and then `pbm-agent` on every node, resync the backup list, and take a new backup. After a restore by dbpilot, do **not** start the agent: it would write into the bucket of the old database. Set up backups with a new bucket.
 4. On `error`, the new server has no usable data. Delete that database, and restore to another free server.
 5. On `partlyDone`, the cluster can still start. Failed nodes copy their data from the others.
+
+## R9. An alert email, or none at all
+
+Emails come at most once a minute, grouped: new problems, problems that are still open (once a day), failovers, and solved ones. A problem must be seen twice in a row, so one slow answer sends nothing.
+
+1. Open **Alerts**. Open problems are listed with the time they started.
+2. Open **Logs**, choose the server, and search for the time or a word such as `error` or `election`.
+3. **No email arrived, but there is a problem:** **Alerts** shows the last mail error. Send a test message after fixing it.
+4. **The heartbeat service alerted you:** the controller is off, or it cannot reach the internet. Databases keep working. Start with R5 when the VPS is gone.
+
+## R10. A dbpilot update failed
+
+`dbpilot-update` already put the old version and the database copy back. **Users** in the console and `/var/lib/dbpilot-update/result.json` say why.
+
+1. Read the new version's log: `journalctl --unit dbpilot.service --since "-15min"`.
+2. Copies of the database from each update are in `/var/lib/dbpilot-update/backups/`. Two older releases stay in `/opt/dbpilot/releases/`.
+3. To go back by hand: `sudo systemctl stop dbpilot`, `sudo ln -sfn releases/<old> /opt/dbpilot/current`, copy the matching `dbpilot.db` back with `sudo cp -a`, then `sudo systemctl start dbpilot`.
+
+## R11. A weekly update was skipped
+
+The email says why: a server was not healthy, a member was behind, the last backup was too old, or other work was running. Solve that. The next window tries again, or start it by hand under **Updates**.
 
 ## After every incident
 

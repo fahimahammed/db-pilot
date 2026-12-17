@@ -98,6 +98,8 @@ Detailed plan: [Phase 3 build plan](./plans/2026-12-16-phase-3-high-availability
 | One-command install, self-update and rollback | FR-01, FR-72 |
 | Signed releases, load tests, outside security review | SEC-9, SEC-10, NFR-1 to NFR-8 |
 
+Detailed plan: [Phase 4 build plan](./plans/2026-12-17-phase-4-production-release.md). Logs, alerts, heartbeat, patch updates, signed releases, the installer and self-update are built and tested against simulated servers and a fake root folder only. Load tests and the outside security review are not done.
+
 **Gate:** all P0 items pass, no critical security findings are open, and a 30-day trial runs cleanly.
 
 ## Phase 5: Migration and scaling
