@@ -1,2 +1,6 @@
 config:
   aws:region: ap-southeast-1
+  dbpilot-aws-lab:public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBoQdIEK6GamU1YFaa65MMAgRTsL31Qo7h722oUykatg dbpilot-lab
+  dbpilot-aws-lab:my_ip: 103.76.154.231/32
+  dbpilot-aws-lab:open_web_to_internet: "true"
+encryptionsalt: v1:lYeV4a1Gh5roHSy45Tf6+Q==:v1:rGhJW2mKjgiwG4Ul:2tqmwt/OxNiYdNCfaA40CbG9k6G3Vg==

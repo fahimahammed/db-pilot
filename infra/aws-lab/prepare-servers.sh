@@ -5,6 +5,14 @@ set -eu
 SSH="ssh -n -o BatchMode=yes -o ConnectTimeout=15 -F .ssh_config"
 KEYFILE=/var/lib/dbpilot/.ssh/dbpilot_lab
 
+echo "==> 0. Is dbpilot installed on control?"
+if ! $SSH control 'id dbpilot >/dev/null 2>&1'; then
+  echo "dbpilot is not installed on control yet (there is no user dbpilot)."
+  echo "Install it first: ssh -F .ssh_config control, then README section 3 (the installer)."
+  echo "Or follow README steps 4.1 and 4.3 by hand. Then run: make servers"
+  exit 1
+fi
+
 echo "==> 1. Key on control"
 $SSH control "sudo -u dbpilot mkdir -p -m 700 /var/lib/dbpilot/.ssh
   sudo test -f $KEYFILE || sudo -u dbpilot ssh-keygen -q -t ed25519 -f $KEYFILE -C dbpilot-lab -N ''"

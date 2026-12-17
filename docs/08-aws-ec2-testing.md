@@ -194,19 +194,19 @@ Answer **No** if asked whether to abort removing the running kernel. Never remov
 
 ## Step 4: Get the trusted fingerprints
 
-dbpilot shows each server's SSH fingerprint and asks you to confirm it. AWS prints the real fingerprint in the system log on first boot, so you can compare without trusting the network (MAC):
+dbpilot shows each server's SSH fingerprint and asks you to confirm it. Accept it only if it matches a value from a trusted source, so nobody can pose as your server. AWS prints the real fingerprint in the boot log (MAC):
 
 ```bash
-make shell
-for n in db1 db2 db3; do
-  echo "== $n"
-  aws ec2 get-console-output --instance-id $(pulumi stack output ${n}_id) --latest --output text \
-    | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519
-done
-exit
+make fingerprints
 ```
 
-Write the three `ED25519` lines down. Copy them soon after launch, because later log output can push them out. A kernel reboot does not change them.
+Write down the three `ED25519` lines (the part that starts with `SHA256:`). AWS keeps them only in the log of the first start. If the command says `not in the AWS log any more`, which is common after the kernel fix reboots, read them over SSH instead:
+
+```bash
+make fingerprints-ssh
+```
+
+That is good enough for a throwaway lab, because you just created the servers. A fingerprint does not change on reboot. It changes when a server is replaced. Details and what to do on a mismatch: [infra/aws-lab/README.md, step O](../infra/aws-lab/README.md#o-get-the-trusted-fingerprints).
 
 ## Step 5: Install dbpilot and add the servers
 

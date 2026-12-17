@@ -1,4 +1,4 @@
-.PHONY: my-ip servers ssh-config set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
+.PHONY: fingerprints-ssh fingerprints my-ip servers ssh-config set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
 
 # Everything stays inside this project: venv/, ../../.tools/pulumi, .aws/, .state/
 HERE        := $(CURDIR)
@@ -37,6 +37,8 @@ help:
 	@echo " make status          - stack, outputs and running instances"
 	@echo " make shell           - shell with PATH, AWS_* and PULUMI_* set for this folder"
 	@echo " make servers         - create the key on control and open db1, db2, db3 with it"
+	@echo " make fingerprints   - the real SSH fingerprints of db1, db2, db3 from the AWS log"
+	@echo " make fingerprints-ssh - the same, read over SSH (when the AWS log has rolled over)"
 	@echo " make my-ip           - SSH timed out? allow your current IP (one rule changes)"
 	@echo " make ssh             - SSH to the control server"
 	@echo " make destroy         - destroy all AWS resources (stops billing)"
@@ -189,6 +191,19 @@ ssh-config:
 	  "Host control" "  HostName $$($(PULUMI) stack output control_public_ip)" "" > .ssh_config
 	@for n in db1 db2 db3; do printf '%s\n' "Host $$n" "  HostName $$($(PULUMI) stack output $${n}_private_ip)" "  ProxyJump control" "" >> .ssh_config; done
 	@echo "--> Wrote .ssh_config. Use: ssh -F .ssh_config control|db1|db2|db3"
+
+# The real SSH fingerprints of db1, db2, db3 from the AWS boot log (a trusted source)
+fingerprints: creds
+	@$(PULUMI) stack select $(STACK)
+	@for n in db1 db2 db3; do \
+		echo "== $$n"; \
+		OUT=$$($(AWS) ec2 get-console-output --instance-id $$($(PULUMI) stack output $${n}_id) --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519); \
+		if [ -n "$$OUT" ]; then echo "$$OUT"; else echo "(not in the AWS log any more. Run: make fingerprints-ssh)"; fi; \
+	done
+
+# Fallback when the AWS log no longer has them: ask each server over SSH (needs make ssh-config)
+fingerprints-ssh:
+	@for n in db1 db2 db3; do echo "== $$n"; ssh -n -F .ssh_config $$n 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'; done
 
 # One key on control opens db1, db2 and db3 as user dbpilot (needs make ssh-config first)
 servers: ssh-config
