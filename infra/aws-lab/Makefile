@@ -1,4 +1,4 @@
-.PHONY: servers ssh-config set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
+.PHONY: my-ip servers ssh-config set open-web aws-use-bootstrap aws-import creds shell help setup install-pulumi state aws-bootstrap aws-user aws-bootstrap-delete key config check preview up status outputs ssh destroy clean clean-all
 
 # Everything stays inside this project: venv/, ../../.tools/pulumi, .aws/, .state/
 HERE        := $(CURDIR)
@@ -37,6 +37,7 @@ help:
 	@echo " make status          - stack, outputs and running instances"
 	@echo " make shell           - shell with PATH, AWS_* and PULUMI_* set for this folder"
 	@echo " make servers         - create the key on control and open db1, db2, db3 with it"
+	@echo " make my-ip           - SSH timed out? allow your current IP (one rule changes)"
 	@echo " make ssh             - SSH to the control server"
 	@echo " make destroy         - destroy all AWS resources (stops billing)"
 	@echo " make clean           - remove venv, caches (not .state, not .aws)"
@@ -87,7 +88,8 @@ aws-import:
 # 2) Create the small EC2-only IAM user and save its key as profile dbpilot-lab
 aws-user:
 	@$(AWS) iam get-user --user-name dbpilot-lab-pulumi --profile bootstrap >/dev/null 2>&1 \
-		|| $(AWS) iam create-user --user-name dbpilot-lab-pulumi --profile bootstrap
+		|| $(AWS) iam create-user --user-name dbpilot-lab-pulumi --profile bootstrap \
+		|| { echo ""; echo "--> Your organization does not allow creating IAM users. Run this instead: make aws-use-bootstrap"; exit 1; }
 	@$(AWS) iam attach-user-policy --user-name dbpilot-lab-pulumi \
 		--policy-arn arn:aws:iam::aws:policy/AmazonEC2FullAccess --profile bootstrap
 	@if $(AWS) configure get aws_access_key_id --profile dbpilot-lab >/dev/null 2>&1; then \
@@ -132,6 +134,12 @@ config: state
 	@$(PULUMI) config set my_ip "$$(curl -s https://checkip.amazonaws.com)/32"
 	@$(PULUMI) config set aws:region $(AWS_REGION)
 	@$(PULUMI) config
+
+# SSH timed out? Your IP changed. Allow the current one, then confirm the one-rule change
+my-ip: state creds
+	@$(PULUMI) stack select $(STACK)
+	@$(PULUMI) config set my_ip "$$(curl -4 -s https://checkip.amazonaws.com)/32"
+	@$(PULUMI) up
 
 # make set K=open_web_to_internet V=true
 set: state

@@ -109,7 +109,7 @@ make ssh-config && ssh -F .ssh_config db1   # a database server (db1, db2, db3)
 
 The first time, SSH asks you to trust the fingerprint. Type `yes`.
 
-Give dbpilot the **private** IPs (`db1_private_ip` and so on). Then fix the kernel on each database server ([step 3](../../docs/08-aws-ec2-testing.md#step-3-fix-the-kernel-before-installing-mongodb)) and copy the fingerprints ([step 4](../../docs/08-aws-ec2-testing.md#step-4-get-the-trusted-fingerprint)).
+Give dbpilot the **private** IPs (`db1_private_ip` and so on). Then fix the kernel on each database server ([step 3](../../docs/08-aws-ec2-testing.md#step-3-fix-the-kernel-before-installing-mongodb)) and copy the fingerprints ([step 4](../../docs/08-aws-ec2-testing.md#step-4-get-the-trusted-fingerprints)).
 
 ## Prepare the database servers for dbpilot
 

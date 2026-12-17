@@ -19,6 +19,28 @@ Self-hosted MongoDB hosting and management. You run dbpilot on one **control ser
 11. [Run from source](#11-run-from-source)
 12. [More documentation](#12-more-documentation)
 
+## How to read this guide
+
+Every command box starts with the **place** where you type it:
+
+| Label | Where | Example |
+|---|---|---|
+| **CONTROL** | A terminal on the control server | `ssh root@203.0.113.10` |
+| **DB** | A terminal on a database server. Repeat on every database server | `ssh ubuntu@10.0.0.21` |
+| **BROWSER** | The dbpilot web console | `https://dbpilot.example.com/` |
+| **MAC** | Your own computer | |
+
+Words you will meet:
+
+- **Control server:** the server that runs dbpilot and the web console.
+- **Database server:** a server that runs MongoDB. dbpilot installs MongoDB on it for you.
+- **SSH:** a secure way to log in to a server and run commands. dbpilot uses it to manage database servers.
+- **Private IP:** a server's address inside your provider's network. Servers use it to talk to each other.
+- **Fingerprint:** a short code that identifies a server. You compare it once, so nobody can pose as your server.
+- **Replica set:** three MongoDB servers that keep the same data. If one stops, another takes over.
+
+Copy a command only after you replace anything in `<angle brackets>` with your own value.
+
 ## 1. How it fits together
 
 ```
@@ -41,6 +63,8 @@ How many servers do you need?
 | Test failover, or run production | 1 | 3 | 4 |
 
 Two database servers are **not** highly available: when either one stops, writes stop. Use one or three.
+
+**No servers yet?** The easiest way to get four test servers is the AWS guide in [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md). It creates them with commands, and then you continue here at section 3.
 
 ## 2. What you need
 
@@ -88,15 +112,16 @@ Keep your provider's **web console** at hand. It is your way in if SSH or a fire
 
 ## 3. Install dbpilot on the control server
 
-Do everything in this section on the control server.
-
 ### 3.1 Point your domain at the server
 
-Create an `A` record for `dbpilot.example.com` with the control server's public IP. Wait until this prints that IP:
+At your DNS provider, create an `A` record for `dbpilot.example.com` with the control server's public IP. Then check that it worked.
 
+**MAC**
 ```bash
 dig +short dbpilot.example.com
 ```
+
+It must print the control server's IP. If it prints nothing, wait a few minutes and try again.
 
 ### 3.2 Open the ports
 
@@ -104,8 +129,9 @@ In your provider's firewall, allow **80** and **443** from anywhere, and **22** 
 
 ### 3.3 Run the installer
 
-Pick a version from the [releases page](https://github.com/fahimahammed/db-pilot/releases). Use **0.1.3 or newer**: 0.1.2 has no program files and cannot start.
+Log in to the control server, then run the installer. Pick a version from the [releases page](https://github.com/fahimahammed/db-pilot/releases). Use **0.1.3 or newer**: 0.1.2 has no program files and cannot start.
 
+**CONTROL**
 ```bash
 v=0.1.3
 curl -fLO "https://github.com/fahimahammed/db-pilot/releases/download/v$v/install.sh"
@@ -119,11 +145,22 @@ Before it changes anything, the installer checks that the release is signed with
 - installs dbpilot and its own Node.js in `/opt/dbpilot`,
 - starts the services `dbpilot` and `dbpilot-update.path`.
 
-It refuses to run on another system, on a server where dbpilot is already installed, or on a server whose Caddy already serves other sites. When it finishes it prints a **setup code**. Copy it.
+It refuses to run on another system, on a server where dbpilot is already installed, or on a server whose Caddy already serves other sites.
+
+✅ **You should see** at the end: `dbpilot 0.1.3 is installed.` and a **setup code**. Copy the code.
+
+Check that both services run:
+
+**CONTROL**
+```bash
+sudo systemctl is-active dbpilot caddy      # prints: active, active
+```
 
 ### 3.4 Create the first owner
 
-1. Open `https://dbpilot.example.com/`.
+**BROWSER**
+
+1. Open `https://dbpilot.example.com/`. The first visit can take a minute while the certificate is created.
 2. Enter the setup code, your email and a password. The code works once.
 3. Scan the QR code with an authenticator app and store the 10 backup codes. They are shown once.
 4. Create a **recovery key** when the console asks, and keep it offline in two places. Without it, a lost `/etc/dbpilot/keys/master.key` makes the stored secrets unreadable.
@@ -138,16 +175,17 @@ Everyone needs two-factor sign-in. Invite others under **Users**. dbpilot gives 
 | Data (database, SSH keys) | `/var/lib/dbpilot` |
 | Settings | `/etc/dbpilot/env` |
 | Master key | `/etc/dbpilot/keys/master.key` (never keep it together with a database backup) |
-| Log | `journalctl --unit dbpilot.service` |
+| Log | `sudo journalctl --unit dbpilot.service` |
 
 ## 4. Prepare the database servers
 
-Do 4.1 once on the control server. Do 4.2 to 4.4 on **every** database server.
+Do 4.1 once. Do 4.2 to 4.5 on **every** database server.
 
-### 4.1 Create dbpilot's SSH key (on the control server)
+### 4.1 Create dbpilot's SSH key
 
 One key on the control server opens all database servers. The private key never leaves the control server.
 
+**CONTROL**
 ```bash
 sudo -u dbpilot mkdir -p -m 700 /var/lib/dbpilot/.ssh
 sudo -u dbpilot ssh-keygen -t ed25519 -f /var/lib/dbpilot/.ssh/dbpilot_lab -C dbpilot-lab -N ""
@@ -158,8 +196,7 @@ Copy the one line that starts with `ssh-ed25519`. Only ever print the `.pub` fil
 
 ### 4.2 Check the kernel and the CPU
 
-On each database server:
-
+**DB**
 ```bash
 . /etc/os-release && echo "$PRETTY_NAME"      # Ubuntu 24.04
 uname -rm                                      # kernel 6.8.x and x86_64
@@ -168,8 +205,9 @@ timedatectl show -p NTPSynchronized --value    # yes
 df -hT /                                       # free space and filesystem
 ```
 
-If `uname -r` shows 6.19 or newer, fix it **before** you go on. On a new, empty server running the AWS kernel:
+If `uname -r` shows 6.19 or newer, fix it **before** you go on. This removes the newer kernel, so use it only on a new, empty server running the AWS kernel:
 
+**DB**
 ```bash
 sudo apt update && sudo apt install -y linux-aws-lts-24.04
 ls /boot/vmlinuz-6.8*                          # must list a 6.8 kernel before you continue
@@ -183,8 +221,9 @@ Answer **No** if asked whether to abort removing the running kernel. Never remov
 
 ### 4.3 Create the management user
 
-Paste the public key from step 4.1 in place of `<PUBLIC_KEY_LINE>`:
+Paste the public key from step 4.1 in place of `<PUBLIC_KEY_LINE>`.
 
+**DB**
 ```bash
 sudo adduser --disabled-password --gecos "" dbpilot
 sudo install -d -m 700 -o dbpilot -g dbpilot /home/dbpilot/.ssh
@@ -196,34 +235,37 @@ sudo chmod 440 /etc/sudoers.d/dbpilot-lab
 sudo visudo -c
 ```
 
+✅ **You should see:** `/etc/sudoers: parsed OK`.
+
 Keep the file name `dbpilot-lab`. When the database is ready, dbpilot removes it, and that user can then run only dbpilot's own helper. Keep your own login and your provider's web console as another way in.
 
 ### 4.4 Write down the server's real fingerprint
 
-Use your provider's **web console**, not SSH, so that the value can be trusted:
+Use your provider's **web console**, not SSH, so that the value can be trusted.
 
+**DB**
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-On AWS EC2 you can read it from the system log instead (see [section 10](#10-test-servers-on-aws)). You compare it with what dbpilot shows in the next step.
+On AWS EC2 you can read it from the system log instead (see [docs/08, step 4](./docs/08-aws-ec2-testing.md#step-4-get-the-trusted-fingerprints)). You compare it with what dbpilot shows in the next section.
 
-### 4.5 Test the login (on the control server)
+### 4.5 Test the login
 
+**CONTROL**
 ```bash
 sudo -u dbpilot ssh -i /var/lib/dbpilot/.ssh/dbpilot_lab dbpilot@<DB_PRIVATE_IP> 'sudo -n true && echo READY'
 ```
 
-It must print `READY`. If the control server cannot reach the database server, check the provider's firewall (port 22 from the control server).
+✅ **You should see:** `READY`. If it times out, check the provider's firewall: port 22 must be open from the control server. If you see `Permission denied (publickey)`, repeat step 4.3.
 
 ## 5. Add the servers to dbpilot
 
 Use the **private** IP of each database server whenever you have one.
 
-**In the console:** open **Servers** and choose **Add a server**. Enter a name (`db1`), the address, the user `dbpilot` and the key. Pick the key file on the control server, `/var/lib/dbpilot/.ssh/dbpilot_lab`, or paste a key from your PC (dbpilot stores it encrypted).
+**BROWSER:** open **Servers** and choose **Add a server**. Enter a name (`db1`), the address, the user `dbpilot` and the key. Pick the key file on the control server, `/var/lib/dbpilot/.ssh/dbpilot_lab`, or paste a key from your PC (dbpilot stores it encrypted).
 
-**Or on the control server:**
-
+**Or on CONTROL:**
 ```bash
 sudo -u dbpilot dbpilot server add --name db1 --host <DB_PRIVATE_IP> --user dbpilot --key /var/lib/dbpilot/.ssh/dbpilot_lab
 sudo -u dbpilot dbpilot server check db1
@@ -237,14 +279,17 @@ For three servers, give each a **place** under **Servers**, such as `hetzner fsn
 
 ### One server
 
-1. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address (`ip -4 addr` shows it). If applications use a different public address, as on AWS EC2, enter that too.
+**BROWSER**
+
+1. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address (`ip -4 addr` on the server shows it). If applications use a different public address, as on AWS EC2, enter that too.
 2. Read what will change, then confirm. The operation page shows every step. It takes some minutes, and you can close the page.
 3. If a step fails, read the reason, solve it, and press **Continue**. dbpilot checks every step again and repeats only what is missing.
 4. Run **Test the firewall** once before real use. It locks everyone out for about a minute to prove the server returns on its own.
 5. Add a database user. The full connection address with its password is shown **once**. Store it.
 6. Under **Who can connect**, allow the address of your application. Until then nobody can connect. Allow the same address in your provider's firewall.
-7. Download the CA file and connect:
+7. Download the CA file and connect.
 
+**MAC**
 ```bash
 mongosh "<the address you stored>" --tlsCAFile ./mydb-ca.pem
 ```
@@ -274,10 +319,11 @@ If two of three servers stop for good, writes stop. dbpilot never forces a repli
 
 ### Import existing data (optional)
 
-1. Dump the old database: `mongodump --uri "<old address>" --db <database> --archive=old.archive.gz --gzip`
-2. Copy it to the control server: `scp old.archive.gz <your-user>@<CONTROL_IP>:/tmp/`, then `sudo install -m 600 -o dbpilot -g dbpilot /tmp/old.archive.gz /var/lib/dbpilot/imports/`
-3. On the database page, choose the file, the database in it, and a new, empty database name.
-4. Delete the file afterwards. It holds your data unencrypted.
+1. Dump the old database (**MAC**): `mongodump --uri "<old address>" --db <database> --archive=old.archive.gz --gzip`
+2. Copy it to the control server (**MAC**): `scp old.archive.gz <your-user>@<CONTROL_IP>:/tmp/`
+3. Put it in dbpilot's import folder (**CONTROL**): `sudo install -m 600 -o dbpilot -g dbpilot /tmp/old.archive.gz /var/lib/dbpilot/imports/`
+4. On the database page, choose the file, the database in it, and a new, empty database name.
+5. Delete the file afterwards. It holds your data unencrypted.
 
 Users and passwords are not imported. Stop writes to the old database before the dump, because later changes are not copied.
 
@@ -301,6 +347,8 @@ Each database needs its own bucket and key, because the key is also stored on it
 **Amazon S3:** create the bucket with Object Lock on and a default retention in compliance mode of at least your retention days. Use a key that can read, write, list and delete objects and read the lock settings. The endpoint is `https://s3.<REGION>.amazonaws.com`.
 
 ### 7.2 Set up backups
+
+**BROWSER**
 
 1. Open the database and choose **Set up backups**. Enter the endpoint, bucket and keys. dbpilot writes, reads, lists and deletes a test file first.
 2. It installs Percona Backup for MongoDB, locks the bucket and makes the first backup.
@@ -347,6 +395,7 @@ Under **Backups**, save a storage for **This controller** (you need a recovery k
 
 Only on a server with nothing you need. This does not touch your database servers.
 
+**CONTROL**
 ```bash
 sudo systemctl disable --now dbpilot.service dbpilot-update.path
 sudo rm -f /etc/systemd/system/dbpilot.service /etc/systemd/system/dbpilot-update.path /etc/systemd/system/dbpilot-update.service /usr/local/bin/dbpilot /usr/local/sbin/dbpilot-update
@@ -385,23 +434,17 @@ The installer refuses to run again while `/opt/dbpilot/current` or `/var/lib/dbp
 
 ## 10. Test servers on AWS
 
-A ready-made lab creates the control server and three database servers on AWS EC2 with one SSH key. Everything runs through `make` and is installed inside the project folder. See [infra/aws-lab/README.md](./infra/aws-lab/README.md).
+Do not have servers yet? [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md) is a step-by-step guide that creates the control server and three database servers on AWS EC2 with one SSH key. It uses short `make` commands, and installs everything inside the project folder. The short version, on **MAC**:
 
 ```bash
 cd infra/aws-lab
-make setup && make aws-bootstrap aws-user key config    # first time, see its README
-make open-web                                           # a real domain needs ports 80 and 443
+make setup && make aws-bootstrap aws-use-bootstrap key config open-web
 make up
-make ssh-config && make servers                         # one key on control opens db1, db2, db3
+make ssh-config && make servers
+./fix-kernel.sh db1 && ./fix-kernel.sh db2 && ./fix-kernel.sh db3
 ```
 
-On AWS, remember:
-
-- Give dbpilot the **private** IPs of the database servers.
-- Fix the kernel on every database server (step 4.2). The lab ships `./fix-kernel.sh db1` for this.
-- The security groups must allow 22 from the control server and 27017 between database servers. The lab sets this up.
-- Read each server's SSH fingerprint from the system log: `aws ec2 get-console-output --instance-id <ID> --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS'`.
-- Servers cost money while they run. `make destroy` removes everything.
+Then continue at [section 3](#3-install-dbpilot-on-the-control-server) here. The lab already did steps 4.1 and 4.3 for you (`make servers`) and the kernel fix (4.2). Give dbpilot the **private** IPs, and `make destroy` when you finish, because servers cost money while they run. Reference for every `make` command: [infra/aws-lab/README.md](./infra/aws-lab/README.md).
 
 ## 11. Run from source
 
@@ -424,10 +467,10 @@ To publish a release, see [docs/09-github-release.md](./docs/09-github-release.m
 
 | Page | Use |
 |---|---|
+| [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md) | Create 4 test servers on AWS, step by step |
 | [docs/05-human-testing-guide.md](./docs/05-human-testing-guide.md) | Tests to run by hand on real servers |
 | [docs/06-production-deployment.md](./docs/06-production-deployment.md) | Going to production |
 | [docs/07-operations-runbook.md](./docs/07-operations-runbook.md) | Failures, restores and recovery |
-| [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md) | Security groups, layout and kernel fix on AWS |
 | [docs/09-github-release.md](./docs/09-github-release.md) | Publish a new dbpilot release |
-| [infra/aws-lab/README.md](./infra/aws-lab/README.md) | Create the AWS test servers with Pulumi and `make` |
+| [infra/aws-lab/README.md](./infra/aws-lab/README.md) | Every `make` command of the AWS lab |
 | [dbpilot.md](./dbpilot.md) | Requirements, decisions and architecture |

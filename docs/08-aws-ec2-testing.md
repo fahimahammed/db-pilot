@@ -1,100 +1,185 @@
-# 8. Testing on AWS EC2
+# 8. Test dbpilot on AWS EC2 with 4 servers
 
-How to create the test servers on EC2. After this page, continue with the [README](../README.md#4-prepare-the-database-servers) and the [human testing guide](./05-human-testing-guide.md). Any other VPS provider also works, so use this page only for AWS.
+A step-by-step guide for beginners. At the end you have four Ubuntu servers on AWS, one **control** server that runs dbpilot and three **database** servers (`db1`, `db2`, `db3`) that dbpilot manages. Everything is created with commands. You click in the AWS console only to create the first access key.
 
-These steps have not been run for this project yet. Correct this page as you go.
+After this page, continue with the [README](../README.md#6-create-and-use-a-database) to create a database, and with the [human testing guide](./05-human-testing-guide.md) to test it.
 
-## The layout
+> These steps are tested in pieces, not yet end to end. Correct this page as you go.
+
+## What you get
 
 ```mermaid
 flowchart LR
-    PC["Your PC"]
+    PC["Your Mac"]
     subgraph VPC["One VPC, one region"]
-        CV["control<br/>sg-control"]
+        CV["control<br/>dbpilot console<br/>sg-control"]
         subgraph Z["sg-db"]
-            A["db1<br/>zone a"]
-            B["db2<br/>zone b"]
-            C["db3<br/>zone c"]
+            A["db1"]
+            B["db2"]
+            C["db3"]
         end
     end
-    R2[("Cloudflare R2")]
-    PC -->|"SSH from your IP only"| CV
-    CV -->|"22 and 27017, private IP"| Z
+    R2[("R2 or S3<br/>backups")]
+    PC -->|"HTTPS 443"| CV
+    PC -->|"SSH 22, your IP only"| CV
+    CV -->|"SSH 22 and 27017, private IP"| Z
     A <-->|"27017"| B
     B <-->|"27017"| C
     A <-->|"27017"| C
     Z -->|"443 out"| R2
 ```
 
-## What to create
+| Server | Job | Image | Type | Disk |
+|---|---|---|---|---|
+| `control` | Runs dbpilot. Has an Elastic IP, so its address survives a stop and start | Ubuntu 24.04 x86_64 | `t3.medium` | 40 GB encrypted |
+| `db1`, `db2`, `db3` | Run MongoDB. Each is in its own subnet | Ubuntu 24.04 x86_64 | `t3.medium` | 40 GB encrypted |
 
-| Setting | Control | Database, testing | Database, production |
-|---|---|---|---|
-| Instances | 1 | 1, 2 or 3 | 3 |
-| Image | Ubuntu Server 24.04 LTS, 64-bit (x86), published by Canonical | Same | Same |
-| Type | `t3.medium` | `t3.medium` | Non-burstable, such as the `m` or `r` family |
-| Disk | 40 GB `gp3` | 40 GB `gp3` | Separate encrypted `gp3` data volume, XFS |
-| Zone | Any | A different zone for each | A different zone for each |
-| Security group | `sg-control` | `sg-db` | `sg-db` |
+Also created: one VPC, an internet gateway, a route table, 4 subnets, 2 security groups, and **one SSH key pair for all four servers**.
 
-- **Do not choose Graviton types** such as `t4g` or `m7g`. They are `arm64`, and dbpilot tests `amd64` first.
-- `t3` servers slow down after long heavy use when they run out of CPU credits. They are fine for function tests but not for speed or recovery-time results.
+| Security group | Inbound |
+|---|---|
+| `sg-control` | 22 from your IP only. 80 and 443 from your IP, or from the internet if you open them (see step 1.5) |
+| `sg-db` | 22 and 27017 from `sg-control`. 27017 between database servers |
 
-> **Automated:** [infra/aws-lab](../infra/aws-lab/README.md) creates the servers, key and security groups below with Pulumi. Not yet tried on AWS.
+SSH and MongoDB are never open to the internet.
 
-## Step 1: Security groups
+## Costs and limits
 
-Create both in the same VPC.
+- Four `t3.medium` servers cost about **US$0.17 per hour** in total, plus disks and the Elastic IP. Check the current price in your region.
+- Four servers use **8 vCPUs**. A new AWS account can have a lower limit.
+- `t3` servers slow down after long heavy use. They are fine for function tests, not for speed or recovery-time results.
+- Stopping servers is not enough for a long break. Disks and the Elastic IP are still charged. Delete everything with `make destroy` (step 7).
+- Do not choose Graviton types such as `t4g`. They are `arm64`, and dbpilot tests `amd64`.
 
-**`sg-control`, inbound:**
+## Before you start
 
-| Port | Source | Needed |
-|---|---|---|
-| 22 | My IP | Now |
-| 443 | My IP | Phase 4 |
-| 443 | `sg-db` | Phase 4, for metrics and logs |
+You need:
 
-**`sg-db`, inbound:**
+- A Mac or Linux computer with `python3` (3.9 or newer), `curl`, `git` and `ssh`.
+- An AWS account.
+- A domain whose DNS you can edit, such as `dbpilot.example.com`, for the HTTPS certificate.
+- This repository: `git clone https://github.com/fahimahammed/db-pilot.git ~/Projects/dbpilot`
 
-| Port | Source | Needed |
-|---|---|---|
-| 22 | `sg-control` | Now |
-| 27017 | `sg-db` | Now, for replication between the servers of one database |
-| 27017 | Your test app's security group | Phase 1 |
+Each command below says where to run it:
 
-Leave outbound open. Never add `0.0.0.0/0` to an inbound rule.
+| Label | Where |
+|---|---|
+| **MAC** | Your computer, in `~/Projects/dbpilot/infra/aws-lab` |
+| **CONTROL** | The control server. Log in with `ssh -F .ssh_config control` |
+| **BROWSER** | The dbpilot console |
 
-> Two firewalls now apply: the security group and the one dbpilot manages inside the server. Both must allow a connection. When testing that dbpilot blocks an address, first allow that address in the security group. Otherwise you are testing AWS, not dbpilot.
+Nothing is installed globally. Python packages and the AWS CLI go into `infra/aws-lab/venv`, Pulumi into `.tools/`, AWS keys into `infra/aws-lab/.aws/`, and Pulumi's state into `infra/aws-lab/.state/`. All of them are git-ignored.
 
-## Step 2: Launch the servers
+## Step 1: Create the four servers
 
-1. Create an EC2 key pair of type ED25519 and download it.
-2. Launch the servers with the settings above, and name them `control`, `db1`, `db2` and `db3`.
-3. Use public subnets with a public IP, so that servers can download packages and reach R2. The security groups still block inbound access.
-4. Require IMDSv2 and do not attach an IAM role. The servers do not need AWS permissions.
-5. Attach an Elastic IP to `control`, because a normal public IP changes after stop and start.
-6. Write down each database server's **private** IP. It stays the same after stop and start. Always give dbpilot this address.
+### 1.1 Create an AWS access key (the only click-through step)
 
-Reach a database server through the control server:
+In the AWS console open **your name, then Security credentials, then Create access key**. Save the access key ID and the secret. Prefer an IAM user over the root user, with EC2 and VPC permissions. See the note about organization limits below.
+
+### 1.2 Install the tools (MAC)
 
 ```bash
-ssh-add <KEY_FILE>.pem
-ssh -J ubuntu@<CONTROL_PUBLIC_IP> ubuntu@<DB_PRIVATE_IP>
+cd ~/Projects/dbpilot/infra/aws-lab
+make setup
+make check
 ```
 
-The default user is `ubuntu`. It can run `sudo` and creates the `dbpilot` user in the README.
+`make setup` creates the Python environment, installs Pulumi and the AWS CLI, and creates the `.aws/` and `.state/` folders. `make check` prints the versions.
+
+### 1.3 Give the project your AWS key (MAC)
+
+```bash
+make aws-bootstrap          # paste: access key id, secret, region ap-southeast-1, output json
+```
+
+Then choose **one**:
+
+```bash
+make aws-user               # creates a small IAM user with only EC2 rights (recommended)
+make aws-use-bootstrap      # use the key itself, if your organization blocks creating IAM users
+```
+
+`aws-user` fails with `AccessDenied ... explicit deny in a service control policy` when your organization forbids `iam:CreateUser`. Then use `aws-use-bootstrap`. Check who you are:
+
+```bash
+make check                  # the Arn must be your user
+```
+
+If your key is already in `~/.aws` as the `[default]` profile, run `make aws-import` instead of `make aws-bootstrap`. It copies that profile into the project.
+
+### 1.4 Create the SSH key and the settings (MAC)
+
+```bash
+make key                    # one ed25519 key, ~/.ssh/dbpilot-lab, for all four servers
+make config                 # creates the stack, sets public_key, my_ip (your current IP) and the region
+```
+
+The default region is `ap-southeast-1`. Change it with `make set K=aws:region V=us-east-1`, and `AWS_REGION=us-east-1` on later commands.
+
+### 1.5 Open web ports for the certificate (MAC)
+
+A real domain needs ports 80 and 443 open to the internet, because Let's Encrypt checks the server from outside. Without them the browser shows `ERR_SSL_PROTOCOL_ERROR`.
+
+```bash
+make open-web
+```
+
+### 1.6 Preview, then create (MAC)
+
+```bash
+make preview                # read it. It must show about 29 resources to create
+make up                     # type "yes". It takes 3 to 5 minutes
+make outputs                # note control_public_ip and the private IPs of db1, db2, db3
+make status                 # 4 running servers
+```
+
+If `make up` fails with `VcpuLimitExceeded`, request a higher limit in the console under **Service Quotas, Amazon EC2, Running On-Demand Standard instances**, or use `make set K=instance_type V=t3.small`.
+
+## Step 2: Connect to the servers
+
+The database servers have no public access. SSH reaches them through `control`. Plain `ssh -i KEY -J ...` sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. This writes a small config that fixes it:
+
+```bash
+make ssh-config             # writes .ssh_config
+```
+
+Test all four servers (MAC):
+
+```bash
+for n in control db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'hostname; uname -r'; done
+```
+
+Now give dbpilot its own key on `control` and let it into the database servers:
+
+```bash
+make servers
+```
+
+This creates `/var/lib/dbpilot/.ssh/dbpilot_lab` on `control` (the private key never leaves it), creates the user `dbpilot` on each database server, and tests from `control`. Each server must print `READY`. It is safe to run again.
+
+> **Your IP changes.** The SSH rule allows only the IP you had at `make config`. If SSH says `Operation timed out`, your IP changed (a new Wi-Fi, a hotspot, or a provider that rotates addresses). Run `make config`, then `make up`, then try again.
 
 ## Step 3: Fix the kernel before installing MongoDB
 
-**Do not skip this.** On 2026-12-16, Ubuntu's normal AWS kernel package for 24.04 was version **7.0.0**. MongoDB warns that kernels 6.19 to 7.0.13 can crash it. Ubuntu also publishes an AWS kernel that stays on 6.8.
-
-On every **database** server:
+**Do not skip this.** On 2026-12-16, Ubuntu's normal AWS kernel for 24.04 was **7.0**. MongoDB warns that kernels 6.19 to 7.0.13 can crash it. Check (MAC):
 
 ```bash
-uname -r
+for n in db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'uname -r'; done
 ```
 
-If it shows 6.8, only run the first command below, so that updates keep it there. If it shows 6.19 or newer, run all of them:
+If they show 7.0, fix one server at a time (MAC):
+
+```bash
+./fix-kernel.sh db1
+./fix-kernel.sh db2
+./fix-kernel.sh db3
+```
+
+For each server the script installs the 6.8 AWS kernel, removes the 7.0 packages (only after it sees a 6.8 kernel in `/boot`), reboots, waits up to 5 minutes and prints the new kernel. The last line must show `6.8.0-...-aws`.
+
+Use it only on new, empty servers. If one does not come back, terminate it in the console, run `make up` to create it again, then repeat steps 2 and 3 for it.
+
+The same steps by hand, on a database server:
 
 ```bash
 sudo apt update && sudo apt install -y linux-aws-lts-24.04
@@ -105,31 +190,45 @@ sudo apt purge <EACH_INSTALLED_IMAGE_NEWER_THAN_6.8>
 sudo update-grub && sudo reboot
 ```
 
-If asked whether to abort removing the running kernel, answer **No**. Never remove the 6.8 kernel.
+Answer **No** if asked whether to abort removing the running kernel. Never remove the 6.8 kernel.
 
-✅ **Expect after the reboot:** `uname -r` shows `6.8.0-...-aws`.
+## Step 4: Get the trusted fingerprints
 
-Do this on a new, empty server. If it does not come back, terminate it and launch another.
-
-## Step 4: Get the trusted fingerprint
-
-EC2 prints each server's SSH fingerprint in its system log on first boot. In the AWS console, open **Actions → Monitor and troubleshoot → Get system log**, or run:
+dbpilot shows each server's SSH fingerprint and asks you to confirm it. AWS prints the real fingerprint in the system log on first boot, so you can compare without trusting the network (MAC):
 
 ```bash
-aws ec2 get-console-output --instance-id <INSTANCE_ID> --latest --output text | grep -A6 'SSH HOST KEY FINGERPRINTS'
+make shell
+for n in db1 db2 db3; do
+  echo "== $n"
+  aws ec2 get-console-output --instance-id $(pulumi stack output ${n}_id) --latest --output text \
+    | grep -A6 'SSH HOST KEY FINGERPRINTS' | grep -i ed25519
+done
+exit
 ```
 
-Use the ED25519 line as the trusted value in step 4.4 of the README. Copy it soon after launch, because later log output can push it out.
+Write the three `ED25519` lines down. Copy them soon after launch, because later log output can push them out. A kernel reboot does not change them.
 
-## Step 5: Continue
+## Step 5: Install dbpilot and add the servers
 
-1. [README](../README.md), sections 3 to 5.
-2. [Testing guide](./05-human-testing-guide.md), Part A on `db1`.
-3. For Part B, start with a fresh `db1`. When you create the database, enter the instance's **private** IPv4 address as the server's own address. If your app is outside the VPC, also enter an Elastic IP as the public address.
+1. **Point your domain at `control`.** Create an `A` record for `dbpilot.example.com` with `control_public_ip`. Wait until `dig +short dbpilot.example.com` prints it. A rebuilt lab gets a new IP, so change the record again.
+2. **Install dbpilot on `control`.** Log in with `ssh -F .ssh_config control`, then follow [README section 3](../README.md#3-install-dbpilot-on-the-control-server) (the installer needs release 0.1.3 or newer). Skip 3.2, you did it in step 1.5.
+3. **Add the database servers** as in [README section 5](../README.md#5-add-the-servers-to-dbpilot). Use:
 
-## Failure tests on EC2
+| Name | Address | User | Key |
+|---|---|---|---|
+| `db1` | `db1_private_ip` | `dbpilot` | `/var/lib/dbpilot/.ssh/dbpilot_lab` |
+| `db2` | `db2_private_ip` | `dbpilot` | same |
+| `db3` | `db3_private_ip` | `dbpilot` | same |
 
-**Stopping an instance is not a crash.** It shuts Ubuntu down cleanly, so MongoDB hands over politely. Test both cases:
+Always give dbpilot the **private** IPs. They stay the same after a stop and start. Accept each fingerprint only if it matches step 4.
+
+4. **Create the database.** For one node, start with `db1` and enter its **private** IPv4 address as the server's own address. If your app is outside the VPC, also enter an Elastic IP as the public address. For three nodes, choose **Three servers, highly available**. Continue with [README section 6](../README.md#6-create-and-use-a-database).
+
+Two firewalls apply now: the AWS security group and the one dbpilot manages inside each server. Both must allow a connection. When you test that dbpilot blocks an address, first allow that address in the security group. Otherwise you are testing AWS, not dbpilot.
+
+## Step 6: Failure tests
+
+**Stopping an instance is not a crash.** It shuts Ubuntu down cleanly, so MongoDB hands over politely. Test both:
 
 | Test | How | What it proves |
 |---|---|---|
@@ -139,15 +238,37 @@ Use the ED25519 line as the trusted value in step 4.4 of the README. Copy it soo
 | Server destroyed | **Terminate instance** | Replacing a member |
 | Zone lost | Crash every server in one zone | Placement across zones |
 
-The `sysrq` commands cut power immediately, without saving anything. Use them only on throwaway servers.
+The `sysrq` commands cut power immediately, without saving anything. Use them only on throwaway servers. Removing a security group rule does **not** reliably cut open connections, so it is not a good network failure test.
 
-Removing a security group rule does **not** reliably cut connections that are already open, so it is not a good network failure test.
+## Step 7: Delete everything
 
-## Control the cost
+```bash
+make destroy                # type "yes"
+```
 
-- [ ] Create an AWS Budget alert before launching anything
-- [ ] Stop servers you are not using. Disks and the Elastic IP are still charged
-- [ ] Remember that traffic between zones is charged
-- [ ] When finished: terminate instances, delete leftover volumes and release the Elastic IP
+It then lists leftover instances and Elastic IPs. Both lists must be empty. If you only want the files gone as well, `make clean-all` destroys, then removes the venv and the Pulumi state. Do not delete `infra/aws-lab/.state/` while servers exist, or Pulumi can no longer delete them.
 
-Check current prices in the AWS Pricing Calculator.
+To remove the small IAM user made by `make aws-user`, see the end of [infra/aws-lab/README.md](../infra/aws-lab/README.md).
+
+## Check list before you spend money
+
+- [ ] An AWS Budget alert exists
+- [ ] `make preview` shows only what you expect
+- [ ] You know `make destroy`
+- [ ] Ports 80 and 443 are open to the internet only while testing
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `The config profile (dbpilot-lab) could not be found` | Run step 1.3 |
+| `AccessDenied ... service control policy` on `make aws-user` | Use `make aws-use-bootstrap` |
+| `security group name cannot begin with sg-` | Already fixed in `__main__.py`. Pull the latest code |
+| `Operation timed out` on SSH | Your IP changed. `make config`, then `make up` |
+| `Permission denied (publickey)` from the jump host | Use `ssh -F .ssh_config db1`, not `ssh -i ... -J ...` |
+| `make servers` asks `Overwrite (y/n)?` | Press Ctrl+C. Update `prepare-servers.sh` |
+| `READY` missing | Run `make servers` again, then check `sudo visudo -c` on that server |
+| `./fix-kernel.sh` says no 6.8 kernel | It stops before it removes anything. Run `ssh -F .ssh_config db1 'sudo apt-get update && apt-cache policy linux-aws-lts-24.04'` |
+| `ERR_SSL_PROTOCOL_ERROR` | Step 1.5, DNS pointing at the Elastic IP, then wait. `HTTP 429` from Let's Encrypt means wait up to an hour |
+| `VcpuLimitExceeded` | Request a higher quota or use a smaller `instance_type` |
+| `pulumi: command not found` or asks for a stack name | Use `make` targets, or `make shell` for a shell with the right settings |
