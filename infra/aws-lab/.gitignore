@@ -2,3 +2,5 @@ venv/
 __pycache__/
 # Local Pulumi state
 .state/
+# Local AWS credentials and config (see README)
+.aws/
