@@ -3,6 +3,9 @@ import { AlertStore, AuditStore, BackupStore, type ClusterRecord, ClusterStore, 
 import { BackupKeeper } from './backup-keeper.ts';
 import { ControllerBackup } from './controller-backup.ts';
 import { Cloudflare, namesOf } from './dns.ts';
+import { Alerter, type ClusterView } from './alerts.ts';
+import { Heartbeat } from './heartbeat.ts';
+import { sendMail } from './mail.ts';
 import { decide } from './maintenance.ts';
 import { updateFor } from './versions.ts';
 import { type Availability, availability, describeSet, type MemberHealth, nameOfNumber, type SetMember } from './members.ts';
@@ -71,6 +74,10 @@ export class Monitor {
   readonly #worker: Worker;
   readonly backups: BackupKeeper;
   readonly controllerBackup: ControllerBackup;
+  readonly alerts: Alerter;
+  readonly heartbeat: Heartbeat;
+  /** When the last round of measurements ended. */
+  #roundAt = 0;
   readonly #clusters: ClusterStore;
   /** By the id of the server in the database. */
   readonly #samples = new Map<string, Sample>();
@@ -88,6 +95,8 @@ export class Monitor {
     this.#worker = worker;
     this.#clusters = new ClusterStore(deps.db);
     this.controllerBackup = new ControllerBackup(deps);
+    this.alerts = new Alerter(deps, deps.sendMail ?? sendMail);
+    this.heartbeat = new Heartbeat(deps);
     this.backups = new BackupKeeper(
       deps,
       (id) => this.health(id).members.some((m) => m.state === 'primary' && m.problem === null),
@@ -96,7 +105,11 @@ export class Monitor {
   }
 
   start(): void {
-    this.#every(MINUTE, () => this.measureAll());
+    this.#every(MINUTE, async () => {
+      await this.measureAll();
+      if (!this.#stopped) await this.alertRound();
+    });
+    this.#every(MINUTE, async () => void (await this.heartbeat.beat(this.#deps.now() - this.#roundAt < 2 * MINUTE, this.#deps.now())));
     this.#every(5 * MINUTE, () => this.followDomains());
     this.#every(60 * MINUTE, async () => this.renewCertificates());
     this.#every(MINUTE, async () => {
@@ -136,6 +149,31 @@ export class Monitor {
 
   async measureAll(): Promise<void> {
     await Promise.all(this.#clusters.list().filter((c) => c.status === 'ready').map((c) => this.#measure(c)));
+    this.#roundAt = this.#deps.now();
+  }
+
+  /** FR-42. Uses what the last round measured. */
+  async alertRound(): Promise<void> {
+    const now = this.#deps.now();
+    const views = this.#clusters.list().filter((c) => c.status === 'ready').map((cluster): ClusterView => {
+      const { level, problem, members } = this.health(cluster.id);
+      const records = this.#clusters.members(cluster.id);
+      const latest = this.#worker.latest(cluster.id);
+      // The first election of a database is its start, not a failover.
+      const [election, before] = this.#clusters.elections(cluster.id, 2);
+      return {
+        id: cluster.id, name: cluster.name, level, problem,
+        members: members.map((m) => ({
+          ...m, isJoining: records.find((r) => r.id === m.nodeId)?.state === 'joining', diskUsedPercent: m.metrics?.diskUsedPercent ?? null,
+        })),
+        // Shown in the console. Repeating it every day would teach people to ignore the emails.
+        backupProblems: (this.backups.view(cluster.id)?.problems ?? []).filter((p) => !p.includes('Object Lock')),
+        certificateExpiresAt: Math.min(...records.map((r) => r.certificateExpiresAt)),
+        operation: latest ? { id: latest.id, type: latest.type, status: latest.status, error: latest.error } : null,
+        election: election && before ? { term: election.term, primary: election.primary, at: election.at } : null,
+      };
+    });
+    await this.alerts.round(views, now);
   }
 
   async #measure(cluster: ClusterRecord): Promise<void> {

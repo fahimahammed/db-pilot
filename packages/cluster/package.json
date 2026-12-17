@@ -3,12 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./testing": "./src/testing.ts" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
   "dependencies": {
     "@dbpilot/backup": "workspace:*",
     "@dbpilot/core": "workspace:*",
     "@dbpilot/ssh": "workspace:*",
     "@dbpilot/store": "workspace:*",
-    "mongodb": "7.10.0"
+    "mongodb": "7.10.0",
+    "nodemailer": "10.6.7"
   }
 }

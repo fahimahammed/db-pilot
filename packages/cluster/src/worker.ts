@@ -1,3 +1,4 @@
+import type { SendMail } from './mail.ts';
 import { randomUUID } from 'node:crypto';
 import { ClusterBusyError, ConflictError, type OperationStatus, redact, runOperation, safeText } from '@dbpilot/core';
 import { AuditStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, type NodeRecord, ServerStore, SqliteOperationStore } from '@dbpilot/store';
@@ -15,6 +16,8 @@ export interface ClusterDeps extends NodeDeps {
   resolve(domain: string): Promise<string[]>;
   log(message: string, error?: unknown): void;
   wait?: (ms: number) => Promise<unknown>;
+  /** Tests replace the SMTP client. */
+  sendMail?: SendMail;
 }
 
 const LOOK_MS = 5_000;

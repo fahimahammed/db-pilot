@@ -25,6 +25,7 @@ let net: FakeNetwork;
 let bucket: FakeBucket;
 let records: Record<string, unknown>[];
 let cloudflareDown: boolean;
+let mails: { subject: string; text: string }[];
 let deps: ClusterDeps;
 let worker: Worker;
 let monitor: Monitor;
@@ -47,6 +48,7 @@ function open() {
   bucket.now = () => clock;
   records = [];
   cloudflareDown = false;
+  mails = [];
   for (const s of net.servers) {
     s.now = () => clock;
     s.storage = bucket;
@@ -66,6 +68,7 @@ function open() {
     fetch: ((url: string, init: RequestInit) =>
       (String(url).includes('dns_records') ? cloudflare(String(url), init) : bucket.fetch(url, init))) as typeof fetch,
     openSsh: net.openSsh, connectMongo: net.connectMongo, log: () => {},
+    sendMail: async (_settings, message) => void mails.push(message),
   };
   worker = new Worker(deps);
   monitor = new Monitor(deps, worker);
@@ -508,6 +511,34 @@ describe('recovery after the majority is lost', () => {
     server(1).down = true;
     expect((await work(recover(id))).status).toBe('failed');
     expect(inSet()).toEqual(ALL_VOTE);
+  });
+});
+
+describe('alerts', () => {
+  test('a server that stops, the failover, and its return come by email', async () => {
+    const id = await create(3);
+    new AlertStore(db).saveMail({
+      host: 'smtp.example.com', port: 587, security: 'starttls', username: '', passwordSealed: null,
+      sender: 'dbpilot@example.com', recipients: ['ops@example.com'],
+    });
+    const round = async () => {
+      clock += MINUTE;
+      await monitor.measureAll();
+      await monitor.alertRound();
+    };
+    await round();
+    await round();
+    expect(mails).toEqual([]);
+    server(1).down = true;
+    await round();
+    expect(mails.map((m) => m.subject)).toEqual(['dbpilot: 1 event']);
+    expect(mails[0]?.text).toContain('shop: n2 became primary');
+    await round();
+    expect(mails[1]?.text).toMatch(/New problems:\n- shop: n1 does not answer/);
+    server(1).down = false;
+    await round();
+    expect(mails[2]).toMatchObject({ subject: 'dbpilot: 1 solved' });
+    expect(id).toBeTruthy();
   });
 });
 

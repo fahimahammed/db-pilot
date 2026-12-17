@@ -32,6 +32,8 @@ export const secretContext = {
   nodeKey: (nodeId: string) => `node:${nodeId}:tls`,
   operation: (id: string) => `operation:${id}`,
   dns: 'dns:token',
+  mail: 'mail:password',
+  heartbeat: 'heartbeat:url',
   storage: (ownerId: string) => `storage:${ownerId}`,
 };
 

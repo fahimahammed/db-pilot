@@ -317,6 +317,9 @@ importers:
       mongodb:
         specifier: 7.10.0
         version: 7.10.0
+      nodemailer:
+        specifier: 10.6.7
+        version: 10.6.7
 
   packages/core: {}
 
@@ -1110,6 +1113,10 @@ packages:
   node-addon-api@8.9.2:
     resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
     engines: {node: ^18 || ^20 || >= 21}
+
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+    engines: {node: '>=20.0.0'}
 
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
@@ -1962,6 +1969,8 @@ snapshots:
     optional: true
 
   node-addon-api@8.9.2: {}
+
+  nodemailer@10.6.7: {}
 
   obug@3.0.0: {}
 
