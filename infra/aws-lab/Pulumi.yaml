@@ -1,0 +1,6 @@
+name: dbpilot-aws-lab
+runtime:
+  name: python
+  options:
+    virtualenv: venv
+description: Four EC2 servers for testing dbpilot, one control server and three database servers, with one SSH key.
