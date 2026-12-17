@@ -71,7 +71,7 @@ test('add logs in with the confirmed host key, then saves', async () => {
   expect(calls).toEqual([`login dbpilot@10.0.0.5:22 ${HOST_KEY}`, 'close']);
   const list = await t.call('GET', '/api/servers', { cookie });
   expect(list.body.servers).toEqual([
-    { id: response.body.id, name: 'db1', host: '10.0.0.5', port: 22, username: 'dbpilot', hostKey: HOST_KEY, usedBy: null }]);
+    { id: response.body.id, name: 'db1', host: '10.0.0.5', port: 22, username: 'dbpilot', hostKey: HOST_KEY, location: '', usedBy: null }]);
   expect(actions()).toEqual(['server.add db1 ok']);
 });
 

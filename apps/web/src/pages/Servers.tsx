@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { type CheckResult, request, type Server } from '../api.ts';
-import { useRead, useSubmit, useUser } from '../data.tsx';
+import { refreshReads, useRead, useSubmit, useUser } from '../data.tsx';
 import { Link } from '../router.tsx';
-import { Badge, Button, Card, ErrorNote, Loading, Note, Page, PRIMARY } from '../ui.tsx';
+import { Badge, Button, Card, ErrorNote, Field, Loading, Note, Page, PRIMARY } from '../ui.tsx';
 
 export function Servers() {
   const { role } = useUser();
@@ -19,14 +19,14 @@ export function Servers() {
         </Card>
       )}
       {data?.servers.map((server) => (
-        <ServerCard key={server.id} server={server} canCheck={role !== 'viewer'} />
+        <ServerCard key={server.id} server={server} canCheck={role !== 'viewer'} canEdit={role === 'owner'} />
       ))}
     </Page>
   );
 }
 
-function ServerCard({ server, canCheck }: { server: Server; canCheck: boolean }) {
-  const { name, host, port, username, hostKey, usedBy } = server;
+function ServerCard({ server, canCheck, canEdit }: { server: Server; canCheck: boolean; canEdit: boolean }) {
+  const { name, host, port, username, hostKey, usedBy, location } = server;
   const [result, setResult] = useState<CheckResult | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     setResult(null);
@@ -43,11 +43,14 @@ function ServerCard({ server, canCheck }: { server: Server; canCheck: boolean })
         <dd className="break-all">{host}</dd>
         <dt className="font-medium">SSH</dt>
         <dd className="break-all">{`${username}, port ${port}`}</dd>
+        <dt className="font-medium">Place</dt>
+        <dd className="break-all">{location || 'Not given'}</dd>
         <dt className="font-medium">Database</dt>
         <dd className="break-all">{usedBy ?? 'None, free to use'}</dd>
         <dt className="font-medium">Fingerprint</dt>
         <dd className="font-mono break-all">{hostKey}</dd>
       </dl>
+      {canEdit && <Place name={name} location={location} />}
       <ErrorNote>{error}</ErrorNote>
       <div role="status" className="space-y-3">
         {busy && <p className="text-sm">Checking {name}. This only reads from the server…</p>}
@@ -70,5 +73,24 @@ function ServerCard({ server, canCheck }: { server: Server; canCheck: boolean })
         )}
       </div>
     </Card>
+  );
+}
+
+function Place({ name, location }: { name: string; location: string }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(location);
+  const { busy, error, submit } = useSubmit(async () => {
+    await request('PATCH', `/api/servers/${encodeURIComponent(name)}`, { location: value });
+    await refreshReads();
+    setEditing(false);
+  });
+  if (!editing) return <Button secondary onClick={() => setEditing(true)}>Change place<span className="sr-only"> of {name}</span></Button>;
+  return (
+    <form className="space-y-3" onSubmit={submit}>
+      <Field label={`Place of ${name}`} value={value} onValue={setValue} required={false} maxLength={60} autoComplete="off"
+        hint="Such as the provider and its zone. Two servers of one database should not share it." />
+      <ErrorNote>{error}</ErrorNote>
+      <Button type="submit" busy={busy}>Save place</Button>
+    </form>
   );
 }

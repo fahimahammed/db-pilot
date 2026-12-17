@@ -51,7 +51,7 @@ describe('databases', () => {
   test('creates one, lists it, and shows its CA', async () => {
     await create();
     expect((await call('GET', '/api/clusters')).body.clusters).toMatchObject([
-      { name: 'shop', server: 'db1', status: 'ready', problem: null, operationId: null },
+      { name: 'shop', servers: ['db1'], status: 'ready', problem: null, operationId: null },
     ]);
     expect(await shop()).toMatchObject({
       connectionString: 'mongodb://<user>:<password>@10.0.0.5:27017/<database>?tls=true&authSource=admin&replicaSet=shop&maxPoolSize=100',

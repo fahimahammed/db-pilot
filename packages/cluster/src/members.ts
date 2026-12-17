@@ -67,6 +67,11 @@ export function whyNotChange(members: readonly SetMember[], leaving?: number): s
   return reasons.length === 0 ? null : `Every other server must be healthy first: ${reasons.join(', ')}`;
 }
 
+/** Like `whyNotChange` for a server that leaves. It may be broken, unless it is the only one that votes until now. */
+export function whyNotReplace(members: readonly SetMember[], leaving: number | undefined): string | null {
+  return whyNotChange(members, members.some((m) => m.votes && m.id !== leaving) ? leaving : undefined);
+}
+
 /** With two votes, losing either server would stop writes. So of two members only one votes, unless both already do. */
 export function wantedVoters(members: readonly { id: number; votes: boolean }[]): number[] {
   const ids = (list: readonly { id: number }[]) => list.map((m) => m.id).sort((a, b) => a - b);
@@ -120,7 +125,7 @@ export function placement(servers: readonly PlacedServer[]): { problem: string |
   for (const [i, a] of servers.entries()) {
     for (const b of servers.slice(i + 1)) {
       if (a.name === b.name) return { problem: `${a.name} is chosen twice. Each member needs its own server`, warnings: [] };
-      const same = a.hostKey === b.hostKey ? 'SSH host key' : a.host === b.host ? 'address' : null;
+      const same = a.hostKey === b.hostKey ? 'SSH host key' : a.host === b.host || a.address === b.address ? 'address' : null;
       if (same) return { problem: `${a.name} and ${b.name} have the same ${same}, so they are one server or copies of one. Each member needs its own server`, warnings: [] };
       const place = a.location.trim().toLowerCase();
       if (place !== '' && place === b.location.trim().toLowerCase()) {

@@ -74,7 +74,7 @@ describe('highly available', () => {
 });
 
 describe('placement', () => {
-  const server = (name: string, changes = {}) => ({ name, host: `${name}.test`, hostKey: `key-${name}`, location: name, address: '10.0.0.1', ...changes });
+  const server = (name: string, changes = {}) => ({ name, host: `${name}.test`, hostKey: `key-${name}`, location: name, address: `10.0.0.${name.charCodeAt(0)}`, ...changes });
   test('different places are fine', () => expect(placement([server('a'), server('b')])).toEqual({ problem: null, warnings: [] }));
   test('one server twice is refused, also under two names', () => {
     expect(placement([server('a'), server('a')]).problem).toMatch(/twice/);

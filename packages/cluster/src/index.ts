@@ -1,6 +1,7 @@
 export * from './addresses.ts';
 export * from './certificates.ts';
 export * from './dns.ts';
+export * from './members.ts';
 export * from './metrics.ts';
 export * from './mongo.ts';
 export * from './monitor.ts';

@@ -12,6 +12,8 @@ export interface Server {
   port: number;
   username: string;
   hostKey: string;
+  /** Where it stands, in the words of a person. */
+  location: string;
   /** The database whose data is on this server. */
   usedBy: string | null;
 }
@@ -31,7 +33,8 @@ export interface DatabaseSummary {
   name: string;
   status: 'creating' | 'ready' | 'deleting' | 'deleted';
   version: string;
-  server: string;
+  servers: string[];
+  level: 'high' | 'reduced' | 'copy' | 'single' | 'stopped' | 'unknown';
   problem: string | null;
   /** The operation that is not finished yet. */
   operationId: string | null;
@@ -73,17 +76,39 @@ export interface Metrics {
 }
 export interface Database extends DatabaseSummary {
   maxConnections: number;
-  address: string;
-  publicAddress: string;
   zone: string | null;
   certificateExpiresAt: string;
   connectionString: string;
+  /** Who can use this address, when not everyone can. */
+  connectionNote: string | null;
+  members: Member[];
+  /** The newest failovers and switchovers, newest first. Times in milliseconds. */
+  elections: { primary: string; at: number; seenAt: number }[];
   latestOperation: { id: string; type: string; status: OperationStatus } | null;
   users: DatabaseUser[];
   rules: AccessRule[];
   /** Null until backups are set up. `to` is in seconds. */
   backups: { state: 'saving' | 'ready'; to: number | null; problem: string | null } | null;
   metrics: Metrics | null;
+}
+export type Level = DatabaseSummary['level'];
+export interface Member {
+  /** n1, n2…, never used again. */
+  name: string;
+  server: string;
+  location: string;
+  address: string;
+  publicAddress: string;
+  /** Still copying data, or a join that did not finish. */
+  isJoining: boolean;
+  state: 'primary' | 'secondary' | 'copying' | 'away' | 'other' | 'unknown';
+  votes: boolean;
+  lagSeconds: number | null;
+  /** In milliseconds. */
+  lastWriteAt: number | null;
+  problem: string | null;
+  diskUsedPercent: number | null;
+  cpuPercent: number | null;
 }
 /** In seconds since 1970. */
 export interface Range {
@@ -161,10 +186,13 @@ export interface User {
 export class ApiError extends Error {
   /** 0 when the controller could not be reached. */
   readonly status: number;
+  /** Such as not_confirmed. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -199,8 +227,9 @@ export async function request<T>(
   }
   const answer = parse(text);
   if (status >= 400) {
-    const message = (answer as { message?: unknown } | undefined)?.message;
-    throw new ApiError(status, typeof message === 'string' ? message : `The controller answered with error ${status}`);
+    const { message, error } = (answer ?? {}) as { message?: unknown; error?: unknown };
+    throw new ApiError(status, typeof message === 'string' ? message : `The controller answered with error ${status}`,
+      typeof error === 'string' ? error : null);
   }
   return answer as T;
 }

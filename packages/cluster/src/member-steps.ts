@@ -1,6 +1,6 @@
 import { ConnectionLostError, HostKeyMismatchError, type Step } from '@dbpilot/core';
 import { recordsFor } from './dns.ts';
-import { type SetConfig, type SetMember, wantedVoters, whyNotChange, whyNotReady } from './members.ts';
+import { type SetConfig, type SetMember, wantedVoters, whyNotChange, whyNotReady, whyNotReplace } from './members.ts';
 import { isMongoError } from './mongo.ts';
 import { configure, configureOn, firewall, stopServer } from './server-steps.ts';
 import {
@@ -54,11 +54,7 @@ const leavingOf = (t: Tools): Target | undefined => {
 };
 const inSet = (set: readonly SetMember[], n: Target): SetMember | undefined => set.find((m) => m.id === n.setId);
 
-/** The server that leaves may be broken, unless it is the only one that votes until now. */
-function whyNotNow(t: Tools, set: readonly SetMember[]): string | null {
-  const leaving = leavingOf(t)?.setId;
-  return whyNotChange(set, set.some((m) => m.votes && m.id !== leaving) ? leaving : undefined);
-}
+const whyNotNow = (t: Tools, set: readonly SetMember[]) => whyNotReplace(set, leavingOf(t)?.setId);
 
 async function mustBeHealthy(t: Tools): Promise<SetMember[]> {
   const set = await t.readSet();
