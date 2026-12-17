@@ -40,6 +40,8 @@ flowchart LR
 - **Do not choose Graviton types** such as `t4g` or `m7g`. They are `arm64`, and dbpilot tests `amd64` first.
 - `t3` servers slow down after long heavy use when they run out of CPU credits. They are fine for function tests but not for speed or recovery-time results.
 
+> **Automated:** [infra/aws-lab](../infra/aws-lab/README.md) creates the servers, key and security groups below with Pulumi. Not yet tried on AWS.
+
 ## Step 1: Security groups
 
 Create both in the same VPC.
