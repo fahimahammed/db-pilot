@@ -58,3 +58,13 @@ test('a viewer sees alerts and the operation history, but no server logs and no 
   await expect(page.getByRole('heading', { name: 'Server logs' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Operation history' })).toBeVisible();
 });
+
+test('an owner sees the version of dbpilot, and an update is refused without the installer', async ({ page, control }) => {
+  await control.signIn(page, 'owner');
+  await page.goto(`${control.url}/users`);
+  await expect(page.getByText('This controller runs dbpilot dev.')).toBeVisible();
+  await page.getByLabel('Version').fill('1.3.0');
+  await page.getByRole('button', { name: 'Update dbpilot' }).click();
+  await expect(page.getByRole('alert')).toContainText('was not installed with install.sh');
+  await expectAccessible(page);
+});

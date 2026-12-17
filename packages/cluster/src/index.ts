@@ -12,7 +12,7 @@ export * from './alerts.ts';
 export * from './heartbeat.ts';
 export * from './maintenance.ts';
 export * from './logs.ts';
-export type { SendMail } from './mail.ts';
+export { type SendMail, sendMail } from './mail.ts';
 export { isReservedUser, secretContext } from './tools.ts';
 export * from './storage.ts';
 export * from './backup-keeper.ts';

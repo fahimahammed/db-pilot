@@ -35,6 +35,10 @@ export interface AppDeps {
   /** The built console, or null when there is none. */
   web: WebFiles | null;
   now: () => number;
+  /** The release that runs, or dev. The updater waits for it in /api/health. */
+  version?: string;
+  /** Where the root updater takes requests and leaves its result. Only installed controllers have it. */
+  update?: { requestFile: string; resultFile: string };
   logger: FastifyServerOptions['logger'];
   ssh: {
     scanHostKey(t: { host: string; port: number }): Promise<string>;
@@ -193,8 +197,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   app.get(
     '/api/health',
-    { config: { access: 'public' }, schema: { response: { 200: z.object({ ok: z.boolean() }) } } },
-    async () => ({ ok: true }),
+    { config: { access: 'public' }, schema: { response: { 200: z.object({ ok: z.boolean(), version: z.string() }) } } },
+    async () => ({ ok: true, version: deps.version ?? 'dev' }),
   );
   app.get('/api/openapi.json', { config: { access: ANY_ROLE }, schema: { hide: true } }, async () =>
     app.swagger(),

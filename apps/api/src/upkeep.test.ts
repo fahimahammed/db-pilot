@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MONGODB_VERSIONS } from '@dbpilot/cluster';
 import { FakeServer } from '@dbpilot/cluster/testing';
@@ -147,5 +148,36 @@ describe('updates', () => {
     await finished(await call('POST', '/api/clusters/shop/update', { version: NEW, acceptDowntime: true }));
     expect(server.running).toBe(NEW);
     expect((await call('GET', '/api/clusters/shop')).body).toMatchObject({ version: NEW, updateAvailable: null });
+  });
+});
+
+describe('updates of dbpilot itself', () => {
+  test('an owner asks for a version; the root updater reads the request, and its result is shown', async () => {
+    const { mkdirSync, readFileSync, existsSync } = await import('node:fs');
+    const folder = mkdtempSync(join(tmpdir(), 'update-'));
+    const requestFile = join(folder, 'update', 'request.json');
+    const resultFile = join(folder, 'result.json');
+    await t.close();
+    t = await testApp({ version: '1.2.0', update: { requestFile, resultFile } });
+    let cookie: string;
+    ({ token, cookie } = t.user('owner'));
+    const post = (version: string) => t.call('POST', '/api/controller/update', { cookie, body: { version } });
+    expect((await call('GET', '/api/controller')).body).toEqual({ version: '1.2.0', requested: null, result: null });
+    expect((await post('1.1.0')).status).toBe(422);
+    expect((await post('../x')).status).toBe(400);
+    mkdirSync(join(folder, 'update'), { recursive: true });
+    expect((await post('1.3.0')).status).toBe(202);
+    expect(JSON.parse(readFileSync(requestFile, 'utf8'))).toEqual({ version: '1.3.0', by: expect.stringContaining('@') });
+    expect((await call('GET', '/api/controller')).body.requested).toBe('1.3.0');
+    writeFileSync(resultFile, JSON.stringify({ ok: false, version: '1.3.0', from: '1.2.0', by: 'x', at: 5, error: 'it did not answer' }));
+    expect((await call('GET', '/api/controller')).body.result).toEqual({ ok: false, version: '1.3.0', from: '1.2.0', at: 5, error: 'it did not answer' });
+    expect(existsSync(requestFile)).toBe(true);
+  });
+
+  test('a controller that was not installed by the installer says how to update it', async () => {
+    const { cookie } = t.user('owner', 'second@example.com');
+    expect(await t.call('POST', '/api/controller/update', { cookie, body: { version: '1.3.0' } })).toMatchObject({
+      status: 409, body: { message: expect.stringContaining('was not installed with install.sh') },
+    });
   });
 });

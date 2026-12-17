@@ -1,7 +1,8 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { isOwnAddress } from '@dbpilot/backup';
 import { checkHeartbeatUrl, nameOfNumber, planUpdate, readLogs, secretContext, updateFor } from '@dbpilot/cluster';
-import { ConflictError, NotFoundError, safeText } from '@dbpilot/core';
+import { ConflictError, isNewerVersion, NotFoundError, safeText } from '@dbpilot/core';
 import { AlertStore, ClusterStore, SqliteOperationStore } from '@dbpilot/store';
 import { z } from 'zod';
 import { actorOf, ANY_ROLE } from '../access.ts';
@@ -127,6 +128,57 @@ export function upkeepRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wor
     async (req, reply) => {
       change(req, { action: 'alerts.heartbeat.delete', target: monitor.heartbeat.state().host ?? '' }, () => monitor.heartbeat.forget());
       return reply.code(204).send(null);
+    },
+  );
+
+  const Result = z.object({ ok: z.boolean(), version: z.string(), from: z.string(), at: z.number(), error: z.string().optional() });
+  /** Written by root. A file that does not parse is shown as no result. */
+  const readJson = (file: string | undefined): unknown => {
+    try {
+      return file && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+    } catch {
+      return null;
+    }
+  };
+  const current = deps.version ?? 'dev';
+
+  app.get(
+    '/api/controller',
+    {
+      config: { access: ['owner'] },
+      schema: { response: { 200: z.object({ version: z.string(), requested: z.string().nullable(), result: Result.nullable() }) } },
+    },
+    async () => {
+      const requested = readJson(deps.update?.requestFile) as { version?: unknown } | null;
+      const result = Result.safeParse(readJson(deps.update?.resultFile));
+      return {
+        version: current,
+        // A request is open until its result is there.
+        requested: typeof requested?.version === 'string' && (!result.success || result.data.version !== requested.version || result.data.at === 0)
+          ? requested.version : null,
+        result: result.success ? result.data : null,
+      };
+    },
+  );
+
+  app.post(
+    '/api/controller/update',
+    {
+      config: { access: ['owner'], sessionOnly: true },
+      schema: { body: z.strictObject({ version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/, 'enter a version like 1.2.3') }), response: { 202: z.object({ requested: z.string() }) } },
+    },
+    async (req, reply) => {
+      const { update } = deps;
+      if (!update) throw new ConflictError('This controller was not installed with install.sh. Update it the way it was installed');
+      const { version } = req.body;
+      if (!isNewerVersion(version, current)) throw new HttpError(422, 'not_newer', `${version} is not newer than ${current}`);
+      change(req, { action: 'controller.update', target: version }, () => {
+        // The path unit starts the root updater when the file changes. A rename makes it whole at once.
+        const temporary = `${update.requestFile}.new`;
+        writeFileSync(temporary, JSON.stringify({ version, by: actorOf(req).email }), { mode: 0o600 });
+        renameSync(temporary, update.requestFile);
+      });
+      return reply.code(202).send({ requested: version });
     },
   );
 

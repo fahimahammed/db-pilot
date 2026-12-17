@@ -37,6 +37,8 @@ const ALLOWED: Record<string, string> = {
   'POST /api/servers/:name/check': 'o O to tO',
   'GET /api/clusters': 'v o O tv to tO',
   'GET /api/alerts': 'v o O tv to tO',
+  'GET /api/controller': 'O tO',
+  'POST /api/controller/update': 'O',
   'PUT /api/alerts/mail': 'O tO',
   'POST /api/alerts/mail/test': 'O tO',
   'PUT /api/alerts/heartbeat': 'O tO',

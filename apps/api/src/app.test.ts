@@ -6,7 +6,7 @@ beforeEach(async () => { t = await testApp(); });
 afterEach(() => t.close());
 
 test('health needs no sign-in', async () =>
-  expect(await t.call('GET', '/api/health')).toMatchObject({ status: 200, body: { ok: true } }));
+  expect(await t.call('GET', '/api/health')).toMatchObject({ status: 200, body: { ok: true, version: 'dev' } }));
 
 test('a route without an access rule cannot be added', async () => {
   const { buildApp } = await import('./app.ts');
