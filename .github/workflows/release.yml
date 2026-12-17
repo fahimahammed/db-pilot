@@ -1,0 +1,52 @@
+name: Release
+
+# A tag such as v1.2.0 builds, signs and publishes that release. The private signing key is the
+# RELEASE_SIGNING_KEY secret of the "release" environment: protect it with required reviewers.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: release
+    permissions:
+      contents: write
+    env:
+      NODE_VERSION: 26.13.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Checks before anything is signed
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm audit
+      - name: Node.js for the release, checked against its published checksum
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://nodejs.org/dist/v$NODE_VERSION"
+          curl --fail --silent --show-error --location --proto '=https' -O "$base/node-v$NODE_VERSION-linux-x64.tar.xz" -O "$base/SHASUMS256.txt"
+          grep " node-v$NODE_VERSION-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum --check --strict
+      - name: Build and sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          key="$RUNNER_TEMP/release.key"
+          ( umask 077; printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key" )
+          node scripts/release.ts "${GITHUB_REF_NAME#v}" "$key" "$RUNNER_TEMP/node-v$NODE_VERSION-linux-x64.tar.xz"
+          rm -f "$key"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "dbpilot ${GITHUB_REF_NAME#v}" "dist/release/${GITHUB_REF_NAME#v}"/*
