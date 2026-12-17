@@ -179,7 +179,7 @@ export async function addServer(page: Page, control: Control, ssh: Ssh, name = '
   });
   expect(added.status()).toBe(201);
 }
-export const succeeded = (page: Page) => expect(page.getByRole('status')).toContainText('Succeeded', { timeout: 20_000 });
+export const succeeded = (page: Page) => expect(page.getByRole('status')).toContainText('Succeeded', { timeout: process.env.CI ? 90_000 : 20_000 });
 
 export async function createDatabase(page: Page, control: Control): Promise<void> {
   await page.goto(`${control.url}/databases`);

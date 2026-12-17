@@ -93,7 +93,7 @@
 
 `POST /api/clusters/:name/{members,switchover,recover}`, `POST …/members/:member/replace`, `DELETE …/members/:member`, `PATCH /api/servers/:name`. `POST /api/clusters` gets `others`.
 
-- [x] Every route has a row in `access.test.ts`. Confirmations are checked on the server
+- [x] Every route has a row in `apps/api/src/__tests__/access.test.ts`. Confirmations are checked on the server
 
 ### Task 8: Console
 
