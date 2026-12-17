@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -28,8 +29,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Types
         run: pnpm typecheck
-      - name: Unit tests, and the helper's Go tests
-        run: pnpm test
+      - name: Unit tests
+        timeout-minutes: 12
+        run: pnpm exec vitest run --reporter=verbose --reporter=hanging-process --test-timeout=60000 --hook-timeout=60000
+      - name: The helper's Go tests
+        timeout-minutes: 10
+        run: node scripts/build-helper.ts test
       - name: go vet and gofmt
         working-directory: helper
         run: |

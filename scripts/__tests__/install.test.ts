@@ -66,7 +66,7 @@ beforeEach(() => {
 });
 
 const install = (...args: string[]) => spawnSync('sh', [join(release, 'install.sh'), ...args], {
-  encoding: 'utf8', env: { PATH: `${join(work, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin`, DBPILOT_ROOT: root },
+  encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL', env: { PATH: `${join(work, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin`, DBPILOT_ROOT: root },
 });
 const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
 
