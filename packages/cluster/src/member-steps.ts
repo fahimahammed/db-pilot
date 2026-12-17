@@ -4,7 +4,7 @@ import { type SetConfig, type SetMember, wantedVoters, whyNotChange, whyNotReady
 import { isMongoError } from './mongo.ts';
 import { configure, configureOn, firewall, stopServer } from './server-steps.ts';
 import {
-  type Answer, isPrimary, local, PRIMARY_WAIT_MS, readConfig, readStatus, type Target, type Tools, waitForPrimary,
+  type Answer, helperStep, INSTALL_MS, isPrimary, local, PRIMARY_WAIT_MS, readConfig, readStatus, type Target, type Tools, waitForPrimary,
 } from './tools.ts';
 
 const LOOK_MS = 5_000;
@@ -208,13 +208,16 @@ export const leave = (t: Tools, { needsVote = false } = {}): Step[] => {
   ];
 };
 
-/** A new connection limit needs a restart of MongoDB. The primary comes last, after it handed over. */
-export const restartOneByOne = (t: Tools): Step => {
-  const steps = () => t.targets.map((n) => ({ n, step: configureOn(t, n) }));
+/**
+ * For changes that restart MongoDB: one server at a time, each healthy again before the next, and the primary last,
+ * after it handed over. Stops at the first server that does not come back, so the others stay as they were.
+ */
+export const restartOneByOne = (t: Tools, key = 'configure-mongodb', stepOn: (n: Target) => Step = (n) => configureOn(t, n)): Step => {
+  const steps = () => t.targets.map((n) => ({ n, step: stepOn(n) }));
   return {
-    key: 'configure-mongodb',
+    key,
     run: async () => {
-      if (t.targets.length === 1) return configureOn(t, t.first).run();
+      if (t.targets.length === 1) return stepOn(t.first).run();
       for (;;) {
         const pending: ReturnType<typeof steps> = [];
         for (const s of steps()) if ((await s.step.check()) !== 'done') pending.push(s);
@@ -235,6 +238,27 @@ export const restartOneByOne = (t: Tools): Step => {
       return answers.every((a) => a === 'done') ? 'done' : 'not_done';
     },
   };
+};
+
+/** The program that runs counts, not the package: a new package is used only after a restart. */
+const runningVersion = (t: Tools, n: Target): Promise<string> =>
+  t.on(n, t.admin, async (m) => String((await m.command('admin', { buildInfo: 1 }))['version']));
+
+/** The new packages are installed while MongoDB runs. Only the restart stops it, for some seconds. */
+export const update = (t: Tools): Step => {
+  const version = t.text('version');
+  return restartOneByOne(t, 'update-mongodb', (n) => {
+    const install = helperStep(n, 'install-mongodb', 'mongodb.install', { version }, INSTALL_MS);
+    const restart = configureOn(t, n);
+    return {
+      key: 'update-mongodb',
+      run: async () => {
+        if ((await install.check()) !== 'done') await install.run();
+        await restart.run();
+      },
+      check: async () => ((await runningVersion(t, n)) === version ? 'done' : 'not_done'),
+    };
+  });
 };
 
 function zoneOf(t: Tools) {

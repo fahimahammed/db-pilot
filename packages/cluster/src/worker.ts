@@ -76,6 +76,7 @@ export const STEP_KEYS: Record<OperationType, string[]> = {
   access: ['set-firewall', 'finish'],
   'firewall-test': ['lock-out-and-return'],
   connections: ['configure-mongodb'],
+  update: ['check-members', 'install-helper', 'update-mongodb', 'verify', 'finish'],
   certificate: ['issue-certificate', 'install-certificate', 'use-certificate', 'finish'],
   dns: ['issue-certificate', 'install-certificate', 'use-certificate', 'publish-dns', 'rename-member', 'finish'],
   'save-user': ['save-user', 'finish'],

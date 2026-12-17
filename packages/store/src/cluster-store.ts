@@ -160,6 +160,10 @@ export class ClusterStore {
     this.#db.prepare('UPDATE clusters SET accounts_sealed = ? WHERE id = ?').run(accountsSealed, id);
   }
 
+  setVersion(id: string, version: string): void {
+    this.#db.prepare('UPDATE clusters SET version = ? WHERE id = ?').run(version, id);
+  }
+
   setMaxConnections(id: string, maxConnections: number): void {
     this.#db.prepare('UPDATE clusters SET max_connections = ? WHERE id = ?').run(maxConnections, id);
   }

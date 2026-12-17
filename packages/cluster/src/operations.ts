@@ -18,7 +18,7 @@ import {
   ROLLBACK_MS, saveUser, secretContext, type StepContext, type Target, Tools, userExists, waitForPrimary,
 } from './tools.ts';
 
-export const MONGODB_VERSIONS = ['8.0.40-17'] as const;
+export { MONGODB_VERSIONS } from './versions.ts';
 
 /** With one member. Others join later, also in a new database. With localhost access before the first user exists, MongoDB allows exactly this and the first user. */
 const startReplicaSet = (t: Tools): Step => ({
@@ -309,6 +309,11 @@ export const PLANS = {
   access: (t) => [firewall(t), local('finish', () => t.clusters.rulesApplied(t.cluster.id))],
   'firewall-test': (t) => [each(t, 'lock-out-and-return', () => t.targets, (n) => lockOut(t, n), { oneByOne: true })],
   connections: (t) => [members.restartOneByOne(t)],
+  /** A newer helper knows the new version, so it is installed first. */
+  update: (t) => [
+    members.check(t), installHelper(t, () => t.targets), members.update(t), verify(t),
+    local('finish', () => t.clusters.setVersion(t.cluster.id, t.text('version'))),
+  ],
   certificate: (t) => [
     issue(t, (number) => t.targets.find((n) => n.record.number === number)?.record.hostname ?? null),
     configure(t, 'install-certificate'),

@@ -107,6 +107,9 @@ export class FakeServer {
   /** Every finished change, in order. */
   changes: string[] = [];
   packages: Record<string, string> = {};
+  /** The MongoDB program that runs. It changes only with a restart. */
+  running: string | undefined;
+  #restartNeeded = false;
   mongod = { active: 'inactive', enabled: 'disabled' };
   rules: Rules | null = null;
   saved: Rules | null = null;
@@ -266,9 +269,13 @@ export class FakeServer {
     if (old?.['operationId'] === id && old['argsSha256'] !== sha) return fail('this operation was already done with different content');
     switch (op) {
       case 'system.prepare': return done();
-      case 'mongodb.install':
-        this.packages['percona-server-mongodb-server'] = `${String(args['version'])}.noble`;
+      case 'mongodb.install': {
+        const before = this.packages['percona-server-mongodb-server'];
+        const wanted = `${String(args['version'])}.noble`;
+        if (before !== undefined && before !== wanted) this.#restartNeeded = true;
+        this.packages['percona-server-mongodb-server'] = wanted;
         return done();
+      }
       case 'firewall.apply': {
         const rules = args as unknown as Rules;
         this.pending = { id, sha, rules };
@@ -282,7 +289,12 @@ export class FakeServer {
         return done('firewall.apply', { operationId: id, argsSha256: hash(JSON.stringify(this.saved)) });
       case 'mongodb.configure': {
         if (!this.saved) return fail('the firewall is not active');
-        const restarts = this.configured['maxConnections'] !== args['maxConnections'] || this.mongod.active !== 'active';
+        const restarts = this.configured['maxConnections'] !== args['maxConnections'] || this.mongod.active !== 'active' ||
+          this.#restartNeeded;
+        if (restarts) {
+          this.running = this.packages['percona-server-mongodb-server']?.replace('.noble', '');
+          this.#restartNeeded = false;
+        }
         this.configured = args;
         this.mongod = { active: 'active', enabled: 'enabled' };
         if (restarts) this.certificate = new X509Certificate(String(args['certificate'])).toString();
@@ -471,6 +483,7 @@ export class FakeServer {
         }
         return cursor((this.databases.get(`${database}.${String(value)}`) ?? [])
           .filter((d) => d['_id'] === (command['filter'] as Doc)['_id']));
+      case 'buildInfo': return { version: this.running ?? 'unknown' };
       case 'serverStatus':
         return {
           uptime: 90_000, connections: { current: 20, available: 980 },

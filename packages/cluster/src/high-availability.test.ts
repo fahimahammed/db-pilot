@@ -5,9 +5,9 @@ import { FakeBucket } from '@dbpilot/backup/testing';
 import { ConnectionLostError } from '@dbpilot/core';
 import { BackupStore, ClusterStore, type Database, KeyRing, openDatabase, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { type Place, planCluster, planGrow, planRemove, planReplace } from './create.ts';
+import { type Place, planCluster, planGrow, planRemove, planReplace, planUpdate } from './create.ts';
 import { Monitor } from './monitor.ts';
-import type { OperationType } from './operations.ts';
+import { MONGODB_VERSIONS, type OperationType } from './operations.ts';
 import { checkStorage, planBackupSetup } from './storage.ts';
 import { FakeNetwork, FakeServer } from './testing.ts';
 import { secretContext } from './tools.ts';
@@ -552,5 +552,102 @@ describe('failovers are noticed', () => {
     await monitor.measureAll();
     expect(monitor.health(id).members.map((m) => [m.state, m.lagSeconds])).toEqual([['primary', 0], ['secondary', 45], ['away', null]]);
     expect(monitor.health(id).members[1]?.metrics?.replicationLagSeconds).toBe(45);
+  });
+});
+
+describe('patch updates', () => {
+  const NEW = '8.0.41-18';
+  beforeEach(() => {
+    MONGODB_VERSIONS.push(NEW);
+  });
+  afterEach(() => {
+    MONGODB_VERSIONS.splice(MONGODB_VERSIONS.indexOf(NEW), 1);
+  });
+  const running = () => net.servers.slice(0, 3).map((s) => s.running);
+
+  test('secondaries first, one at a time, the primary last after it handed over', async () => {
+    MONGODB_VERSIONS.pop();
+    const id = await create(3);
+    MONGODB_VERSIONS.push(NEW);
+    expect(running()).toEqual(['8.0.40-17', '8.0.40-17', '8.0.40-17']);
+    const old = net.primary!;
+    const order: string[] = [];
+    for (const s of net.servers) {
+      s.trouble = (command) => {
+        if (command === 'helper mongodb.configure') {
+          order.push(s === net.primary ? 'primary' : s.address);
+          // Never two servers away at once.
+          expect(net.servers.slice(0, 3).filter((x) => x.running !== x.packages['percona-server-mongodb-server']?.replace('.noble', '')).length).toBeLessThanOrEqual(1);
+        }
+        return undefined;
+      };
+    }
+    await ok(planUpdate(deps, id, NEW, 'me'));
+    expect(running()).toEqual([NEW, NEW, NEW]);
+    expect(order).toHaveLength(3);
+    expect(order).not.toContain('primary');
+    expect(order.at(-1)).toBe(old.address);
+    expect(clusters.get(id).version).toBe(NEW);
+    expect(inSet()).toEqual(ALL_VOTE);
+  });
+
+  test('stops at a server that does not come back, and the others stay on the old version', async () => {
+    MONGODB_VERSIONS.pop();
+    const id = await create(3);
+    MONGODB_VERSIONS.push(NEW);
+    const first = net.servers.slice(0, 3).find((s) => s !== net.primary)!;
+    first.trouble = (command) => {
+      if (command === 'helper mongodb.configure') first.lag = 500;
+      return undefined;
+    };
+    const result = await work(planUpdate(deps, id, NEW, 'me'));
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('500 seconds behind') });
+    expect(running().filter((v) => v === NEW)).toEqual([NEW]);
+    expect(net.primary?.running).toBe('8.0.40-17');
+    expect(clusters.get(id).version).toBe('8.0.40-17');
+  });
+
+  test('one server is updated too, and a lost connection at every command is safe', { timeout: 120_000 }, async () => {
+    MONGODB_VERSIONS.pop();
+    let id = await create(1);
+    MONGODB_VERSIONS.push(NEW);
+    let count = 0;
+    const watch = (at: number, after: boolean) => {
+      count = 0;
+      for (const s of net.servers) {
+        s.trouble = () => {
+          if (count++ !== at) return undefined;
+          const lose = () => { throw new ConnectionLostError('cable'); };
+          return after ? lose : lose();
+        };
+      }
+    };
+    watch(-1, false);
+    await ok(planUpdate(deps, id, NEW, 'me'));
+    const total = count;
+    expect(total).toBeGreaterThan(10);
+    expect(running()[0]).toBe(NEW);
+    const problems: unknown[] = [];
+    for (let at = 0; at < total; at++) for (const after of [false, true]) {
+      await close();
+      open();
+      MONGODB_VERSIONS.pop();
+      id = await create(1);
+      MONGODB_VERSIONS.push(NEW);
+      const operation = planUpdate(deps, id, NEW, 'me');
+      watch(at, after);
+      for (let round = 0; round < 4 && (await work(operation)).status !== 'succeeded'; round++) clock += 61_000;
+      const result = `${operations.get(operation).status} ${running()[0]} ${clusters.get(id).version}`;
+      if (result !== `succeeded ${NEW} ${NEW}`) problems.push([at, after, result, operations.get(operation).error]);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('only a newer tested version, and nothing while something else is unfinished', async () => {
+    const id = await create(3);
+    expect(clusters.get(id).version).toBe(NEW);
+    expect(() => planUpdate(deps, id, NEW, 'me')).toThrow(/already runs 8.0.41-18/);
+    expect(() => planUpdate(deps, id, '8.0.40-17', 'me')).toThrow(/older/);
+    expect(() => planUpdate(deps, id, '9.0.1-1', 'me')).toThrow(/tested/);
   });
 });

@@ -104,7 +104,7 @@ test('the listed step keys are the real ones', async () => {
   for (const type of Object.keys(PLANS) as OperationType[]) for (const lastBackup of [true, false]) {
     const steps = buildSteps(type, {
       ...deps, operationId: 'x', cluster: clusters.get(id), open: () => node, secret: 'p', secrets: [],
-      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', sourceId: id, lastBackup, ...(type === 'switchover' && { from: member }), leaving: member, survivor: member },
+      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', sourceId: id, lastBackup, version: '8.0.40-17', ...(type === 'switchover' && { from: member }), leaving: member, survivor: member },
     });
     expect([type, steps.map((s) => s.key)]).toEqual([type, STEP_KEYS[type]]);
   }

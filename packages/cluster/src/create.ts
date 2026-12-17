@@ -4,7 +4,7 @@ import { BackupStore, type ClusterRecord, ClusterStore, type NewNode } from '@db
 import { createAuthority, issueMemberCertificate, type KeyPair } from './certificates.ts';
 import { namesOf } from './dns.ts';
 import { nameOfNumber } from './members.ts';
-import { MONGODB_VERSIONS } from './operations.ts';
+import { majorOf, MONGODB_VERSIONS, newestVersion, olderThan } from './versions.ts';
 import { type Accounts, secretContext } from './tools.ts';
 import { type ClusterDeps, planOperation } from './worker.ts';
 
@@ -53,7 +53,7 @@ function saveCluster(deps: Deps, input: NewCluster, version: string, accounts: A
 
 /** Saves the cluster with its keys, and the operation that builds it. Nothing happens on the server yet. */
 export function planCluster(deps: Deps, input: NewCluster, requestedBy: string): { id: string; operationId: string } {
-  const id = saveCluster(deps, input, MONGODB_VERSIONS[0], { admin: newPassword(), monitor: newPassword() });
+  const id = saveCluster(deps, input, newestVersion(), { admin: newPassword(), monitor: newPassword() });
   return { id, operationId: planOperation(deps, id, input.others?.length ? 'create-set' : 'create', requestedBy) };
 }
 
@@ -86,6 +86,19 @@ export function planGrow(deps: Deps, clusterId: string, places: readonly Place[]
     }
     addNodes(deps, clusterId, places);
     return {};
+  });
+}
+
+/** Only a newer tested patch of the same major version. Starting is the same as for every other change. */
+export function planUpdate(deps: Deps, clusterId: string, version: string, requestedBy: string): string {
+  return planOperation(deps, clusterId, 'update', requestedBy, () => {
+    const { version: current } = new ClusterStore(deps.db).get(clusterId);
+    if (!MONGODB_VERSIONS.includes(version)) throw new ConflictError(`${version} is not on the tested list of this dbpilot`);
+    if (version === current) throw new ConflictError(`The database already runs ${version}`);
+    if (majorOf(version) !== majorOf(current)) throw new ConflictError(`${current} to ${version} is a major upgrade, which dbpilot does not do`);
+    if (olderThan(version, current)) throw new ConflictError(`${version} is older than ${current}. dbpilot never goes back`);
+    mustBeSettled(deps, clusterId);
+    return { params: { version } };
   });
 }
 
