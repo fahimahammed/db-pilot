@@ -3,8 +3,8 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import { join } from 'node:path';
 import {
-  Cloudflare, type ClusterDeps, isReservedUser, type Monitor, namesOf, newPassword, type OperationType, parseAllowed,
-  planCluster, planOperation, resolveDomain, secretContext, type StartInput, type Worker,
+  Cloudflare, type ClusterDeps, isReservedUser, type Monitor, namesOf, newPassword, type OperationType, nameOfNumber, parseAllowed, updateFor,
+  type Place, placement, type PlacedServer, planCluster, planGrow, planRemove, planReplace, whyNotReplace, planOperation, resolveDomain, secretContext, type StartInput, type Worker,
 } from '@dbpilot/cluster';
 import { ConflictError, NotFoundError, safeText, SERVER_NAME } from '@dbpilot/core';
 import { BackupStore, type ClusterRecord, ClusterStore, ServerStore } from '@dbpilot/store';
@@ -29,18 +29,35 @@ const DatabaseName = z.string().regex(DATABASE, 'use letters, numbers, "_" and "
 const Username = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/, 'start with a letter, then use letters, numbers, "_" and "-"')
   .refine((s) => !isReservedUser(s), 'names that start with dbpilot- are reserved');
 export const Connections = z.int().min(50).max(64_000);
+const PlaceBody = z.strictObject({ server: z.string().max(32), address: IPv4, publicAddress: IPv4.optional() });
 const ItemState = z.enum(['saving', 'ready', 'deleting']);
 const value = z.number().nullable();
 
 const Summary = z.object({
   id: z.string(), name: z.string(), status: z.enum(['creating', 'ready', 'deleting', 'deleted']), version: z.string(),
-  server: z.string(), problem: z.string().nullable(), operationId: z.string().nullable(),
+  servers: z.array(z.string()), level: z.enum(['high', 'reduced', 'copy', 'single', 'stopped', 'unknown']),
+  problem: z.string().nullable(), operationId: z.string().nullable(),
 });
 const Detail = Summary.extend({
-  maxConnections: z.number(), address: z.string(), publicAddress: z.string(), zone: z.string().nullable(),
+  maxConnections: z.number(), zone: z.string().nullable(),
   certificateExpiresAt: z.string(),
   /** How to connect. The password is never part of it. */
   connectionString: z.string(),
+  /** Who can use this address, when not everyone can. */
+  connectionNote: z.string().nullable(),
+  members: z.array(z.object({
+    name: z.string(), server: z.string(), location: z.string(), address: z.string(), publicAddress: z.string(), isJoining: z.boolean(),
+    state: z.enum(['primary', 'secondary', 'copying', 'away', 'other', 'unknown']), votes: z.boolean(), lagSeconds: value,
+    lastWriteAt: value, problem: z.string().nullable(), diskUsedPercent: value, cpuPercent: value,
+  })),
+  /** The newest failovers and switchovers. */
+  elections: z.array(z.object({ primary: z.string(), at: z.number(), seenAt: z.number() })),
+  /** The newest tested patch, or null when the database runs it. */
+  updateAvailable: z.string().nullable(),
+  maintenance: z.object({
+    weekday: z.number(), hour: z.number(), auto: z.boolean(), allowDowntime: z.boolean(), notBefore: z.number().nullable(),
+    lastRunAt: z.number().nullable(),
+  }).nullable(),
   latestOperation: z.object({ id: z.string(), type: z.string(), status: z.string() }).nullable(),
   users: z.array(z.object({ username: z.string(), database: z.string(), role: z.enum(['read', 'readWrite']), state: ItemState })),
   rules: z.array(z.object({
@@ -87,14 +104,22 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
   const backups = new BackupStore(db);
 
   const connectionString = (c: ClusterRecord, user: { username: string; database: string } | null, password: string, instances = 1) => {
-    const node = clusters.node(c.id);
+    const nodes = clusters.members(c.id).filter((n, _, all) => n.state === 'member' || all.every((a) => a.state !== 'member'));
     const login = `${user?.username ?? '<user>'}:${password}`;
     const path = user?.database ?? '<database>';
     const pool = `maxPoolSize=${poolSize(c.maxConnections, instances)}`;
     if (c.zone) return `mongodb+srv://${login}@${namesOf(c.name, c.zone).base}/${path}?${pool}`;
     // Behind NAT the replica set knows itself by its private address, so drivers must not look for members.
-    const mode = node.address === node.publicAddress ? `replicaSet=${c.name}` : 'directConnection=true';
-    return `mongodb://${login}@${node.publicAddress}:27017/${path}?tls=true&authSource=admin&${mode}&${pool}`;
+    const isDirect = nodes.length === 1 && nodes[0]?.address !== nodes[0]?.publicAddress;
+    const mode = isDirect ? 'directConnection=true' : `replicaSet=${c.name}`;
+    const hosts = nodes.map((n) => `${isDirect ? n.publicAddress : n.address}:27017`).join();
+    return `mongodb://${login}@${hosts}/${path}?tls=true&authSource=admin&${mode}&${pool}`;
+  };
+
+  const connectionNote = (c: ClusterRecord): string | null => {
+    const nodes = clusters.members(c.id);
+    return c.zone === null && nodes.length > 1 && nodes.some((n) => n.address !== n.publicAddress)
+      ? 'This address works only inside the private network of the servers. Use a DNS name for applications elsewhere.' : null;
   };
 
   const ready = (name: string): ClusterRecord => {
@@ -110,6 +135,17 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     return server.id;
   };
 
+  /** Refuses one machine twice. One place for several servers needs the consent of a person. */
+  const choosePlaces = (old: readonly PlacedServer[], wanted: z.infer<typeof PlaceBody>[], accepted: boolean): Place[] => {
+    const chosen = wanted.map((w) => ({ ...w, record: servers.getByName(w.server) }));
+    if (old.length + chosen.length > 1) {
+      const { problem, warnings } = placement([...old, ...chosen.map(({ record, address }) => ({ ...record, address }))]);
+      if (problem !== null) throw new HttpError(400, 'bad_input', problem);
+      if (warnings.length > 0 && !accepted) throw new HttpError(422, 'not_confirmed', `${warnings.join(' ')} Confirm that you accept this`);
+    }
+    return chosen.map(({ server, address, publicAddress = address }) => ({ serverId: freeServer(server), address, publicAddress }));
+  };
+
   const backupsOf = (id: string) => {
     const settings = backups.settings(id);
     const view = monitor.backups.view(id);
@@ -120,23 +156,25 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
   const start = (
     req: FastifyRequest, reply: FastifyReply, cluster: ClusterRecord, type: OperationType, target: string,
     save: () => StartInput | undefined,
-  ): string => {
-    const operationId = change(req, { action: `cluster.${type}`, target }, () => {
+  ): string =>
+    begin(req, reply, type, target, () => {
       if (type === 'forget') worker.abandon(cluster.id);
       // `save` runs only when nothing else is unfinished.
       return planOperation(clusterDeps, cluster.id, type, actorOf(req).email, save);
     });
+
+  const begin = (req: FastifyRequest, reply: FastifyReply, type: OperationType, target: string, plan: () => string): string => {
+    const operationId = change(req, { action: `cluster.${type}`, target }, plan);
     worker.wake();
     reply.code(202).header('location', `/api/operations/${operationId}`);
     return operationId;
   };
 
   const summary = (c: ClusterRecord) => {
-    const { metrics, problem } = monitor.health(c.id);
+    const { level, problem } = monitor.health(c.id);
     return {
       id: c.id, name: c.name, status: c.status, version: c.version,
-      server: servers.get(clusters.node(c.id).serverId).name,
-      problem: problem ?? (metrics && metrics.role !== 'primary' ? 'The database has no primary, so it refuses writes' : null),
+      servers: clusters.members(c.id).map((n) => servers.get(n.serverId).name), level, problem,
       operationId: worker.unfinished(c.id)?.id ?? null,
     };
   };
@@ -155,17 +193,32 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     { config: { access: ANY_ROLE }, logLevel: POLLED, schema: { params: ByName, response: { 200: Detail } } },
     async (req) => {
       const c = clusters.getByName(req.params.name);
-      const { address, publicAddress, certificateExpiresAt } = clusters.node(c.id);
+      const nodes = clusters.members(c.id);
+      const health = monitor.health(c.id);
       return {
         ...summary(c),
-        maxConnections: c.maxConnections, address, publicAddress, zone: c.zone,
-        certificateExpiresAt: new Date(certificateExpiresAt).toISOString(),
+        maxConnections: c.maxConnections, zone: c.zone,
+        certificateExpiresAt: new Date(Math.min(...nodes.map((n) => n.certificateExpiresAt))).toISOString(),
         connectionString: connectionString(c, null, '<password>'),
+        connectionNote: connectionNote(c),
+        members: nodes.map((n) => {
+          const { name: server, location } = servers.get(n.serverId);
+          const seen = health.members.find((m) => m.nodeId === n.id);
+          return {
+            name: nameOfNumber(n.number), server, location, address: n.address, publicAddress: n.publicAddress, isJoining: n.state === 'joining',
+            state: seen?.state ?? 'unknown' as const, votes: seen?.votes ?? false, lagSeconds: seen?.lagSeconds ?? null,
+            lastWriteAt: seen?.lastWriteAt ?? null, problem: seen?.problem ?? null,
+            diskUsedPercent: seen?.metrics?.diskUsedPercent ?? null, cpuPercent: seen?.metrics?.cpuPercent ?? null,
+          };
+        }),
+        elections: clusters.elections(c.id, 10),
+        updateAvailable: updateFor(c.version),
+        maintenance: (({ clusterId: _, ...m }) => m)(clusters.maintenance(c.id) ?? { clusterId: '', weekday: 0, hour: 0, auto: false, allowDowntime: false, notBefore: null, lastRunAt: null }),
         latestOperation: worker.latest(c.id) ?? null,
         users: clusters.users(c.id),
         rules: clusters.rules(c.id),
         backups: backupsOf(c.id),
-        metrics: monitor.health(c.id).metrics,
+        metrics: health.metrics,
       };
     },
   );
@@ -195,15 +248,20 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
           /** What applications use, when a provider translates it to `address`. */
           publicAddress: IPv4.optional(),
           maxConnections: Connections.default(1000),
+          /** Two more servers, for a highly available database. */
+          others: z.array(PlaceBody).max(2).default([]),
+          acceptPlacement: z.boolean().default(false),
         }),
         response: { 202: Started },
       },
     },
     async (req, reply) => {
-      const { name, address, publicAddress = address, maxConnections } = req.body;
-      const serverId = freeServer(req.body.server);
+      const { name, server, address, publicAddress, maxConnections, others, acceptPlacement } = req.body;
+      if (others.length === 1) throw new HttpError(400, 'bad_input', 'others: choose one or three servers. Two would look safer than they are');
+      const [first, ...rest] = choosePlaces([], [{ server, address, publicAddress }, ...others], acceptPlacement);
+      if (!first) throw new HttpError(400, 'bad_input', 'server: choose a server');
       const { operationId } = change(req, { action: 'cluster.create', target: name }, () =>
-        planCluster(clusterDeps, { name, serverId, address, publicAddress, maxConnections }, actorOf(req).email));
+        planCluster(clusterDeps, { name, maxConnections, ...first, others: rest }, actorOf(req).email));
       worker.wake();
       return reply.code(202).header('location', `/api/operations/${operationId}`).send({ operationId });
     },
@@ -381,7 +439,7 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
         const c = ready(req.params.name);
         return {
           operationId: start(req, reply, c, type, c.name, () =>
-            ({ params: { previousCertificate: clusters.node(c.id).certificate } })),
+            ({ params: { previousCertificates: clusters.members(c.id).map((n) => n.certificate) } })),
         };
       },
     );
@@ -394,13 +452,140 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
       const c = ready(req.params.name);
       const settings = clusters.dns();
       if (!settings) throw new ConflictError('Save the Cloudflare settings first');
-      const { hostname, certificate } = clusters.node(c.id);
-      if (hostname !== null && hostname !== namesOf(c.name, settings.zone).member) {
+      const nodes = clusters.members(c.id);
+      const names = namesOf(c.name, settings.zone);
+      if (nodes.some((n) => n.hostname !== null && n.hostname !== names.member(n.number))) {
         throw new ConflictError('This database already has names in another zone');
       }
       return {
         operationId: start(req, reply, c, 'dns', c.name, () =>
-          ({ params: { zone: settings.zone, previousCertificate: certificate } })),
+          ({ params: { zone: settings.zone, previousCertificates: nodes.map((n) => n.certificate) } })),
+      };
+    },
+  );
+
+  const placed = (c: ClusterRecord): PlacedServer[] =>
+    clusters.members(c.id).map((n) => ({ ...servers.get(n.serverId), address: n.address }));
+  /** The operation checks this again. Here it saves a new server from being used for nothing. */
+  const mustBeHealthy = (c: ClusterRecord, leaving?: number): void => {
+    const { level, members } = monitor.health(c.id);
+    const problem = level === 'unknown' ? null : whyNotReplace(members, leaving === undefined ? undefined : leaving - 1);
+    if (problem !== null) throw new ConflictError(problem);
+  };
+  const memberOf = (c: ClusterRecord, name: string, { confirm, serverIsGone }: { confirm: string; serverIsGone: boolean }) => {
+    const member = clusters.members(c.id).find((n) => nameOfNumber(n.number) === name);
+    if (!member) throw new NotFoundError('This server is not part of the database');
+    if (confirm !== name) throw new HttpError(422, 'not_confirmed', `Type ${name} to confirm`);
+    const server = servers.get(member.serverId).name;
+    const seen = monitor.health(c.id).members.find((m) => m.nodeId === member.id);
+    if (serverIsGone && seen && seen.state !== 'away' && seen.state !== 'unknown') {
+      throw new ConflictError(`${server} answers, so it is not gone. Let dbpilot stop it`);
+    }
+    if (!serverIsGone && seen?.state === 'away') {
+      throw new ConflictError(`${server} does not answer. Start it again, or confirm that it is gone for good`);
+    }
+    return member;
+  };
+
+  app.post(
+    '/api/clusters/:name/members',
+    {
+      config: { access: CHANGE },
+      schema: {
+        params: ByName,
+        body: z.strictObject({ servers: z.array(PlaceBody).min(1).max(2), acceptPlacement: z.boolean().default(false) }),
+        response: { 202: Started },
+      },
+    },
+    async (req, reply) => {
+      const c = ready(req.params.name);
+      mustBeHealthy(c);
+      const places = choosePlaces(placed(c), req.body.servers, req.body.acceptPlacement);
+      return { operationId: begin(req, reply, 'grow', c.name, () => planGrow(clusterDeps, c.id, places, actorOf(req).email)) };
+    },
+  );
+
+  const MemberPath = ByName.extend({ member: z.string().max(8) });
+  const Leaving = { confirm: z.string().max(100), serverIsGone: z.boolean().default(false) };
+
+  app.post(
+    '/api/clusters/:name/members/:member/replace',
+    {
+      config: { access: CHANGE },
+      schema: {
+        params: MemberPath, body: PlaceBody.extend({ ...Leaving, acceptPlacement: z.boolean().default(false) }), response: { 202: Started },
+      },
+    },
+    async (req, reply) => {
+      const c = ready(req.params.name);
+      const { server, address, publicAddress, serverIsGone, acceptPlacement } = req.body;
+      const old = memberOf(c, req.params.member, req.body);
+      mustBeHealthy(c, old.number);
+      const others = placed(c).filter((s) => s.name !== servers.get(old.serverId).name);
+      const [place] = choosePlaces(others, [{ server, address, publicAddress }], acceptPlacement);
+      if (!place) throw new HttpError(400, 'bad_input', 'server: choose a server');
+      return {
+        operationId: begin(req, reply, 'replace-member', `${c.name}/${req.params.member}`, () => {
+          if (serverIsGone) worker.abandon(c.id);
+          return planReplace(clusterDeps, c.id, old.id, place, serverIsGone, actorOf(req).email);
+        }),
+      };
+    },
+  );
+
+  app.delete(
+    '/api/clusters/:name/members/:member',
+    { config: { access: CHANGE }, schema: { params: MemberPath, body: z.strictObject(Leaving), response: { 202: Started } } },
+    async (req, reply) => {
+      const c = ready(req.params.name);
+      const { serverIsGone } = req.body;
+      const old = memberOf(c, req.params.member, req.body);
+      return {
+        operationId: begin(req, reply, 'remove-member', `${c.name}/${req.params.member}`, () => {
+          if (serverIsGone) worker.abandon(c.id);
+          return planRemove(clusterDeps, c.id, old.id, serverIsGone, actorOf(req).email);
+        }),
+      };
+    },
+  );
+
+  app.post(
+    '/api/clusters/:name/switchover',
+    { config: { access: CHANGE }, schema: { params: ByName, response: { 202: Started } } },
+    async (req, reply) => {
+      const c = ready(req.params.name);
+      const primary = monitor.health(c.id).members.find((m) => m.state === 'primary');
+      if (!primary) throw new ConflictError('dbpilot does not know the primary at this moment. Try again in a minute');
+      if (clusters.members(c.id).length < 3) throw new ConflictError('Only a database with three servers can switch');
+      mustBeHealthy(c);
+      return { operationId: start(req, reply, c, 'switchover', c.name, () => ({ params: { from: primary.nodeId } })) };
+    },
+  );
+
+  /** The only way to a forced configuration: an owner, a typed name, and a statement about the other servers. */
+  app.post(
+    '/api/clusters/:name/recover',
+    {
+      config: { access: ['owner'] },
+      schema: {
+        params: ByName,
+        body: z.strictObject({ survivor: z.string().max(8), confirm: z.string().max(100), othersAreDestroyed: z.literal(true) }),
+        response: { 202: Started },
+      },
+    },
+    async (req, reply) => {
+      const c = ready(req.params.name);
+      if (req.body.confirm !== c.name) throw new HttpError(422, 'not_confirmed', 'Type the name of the database to confirm');
+      const survivor = clusters.members(c.id).find((n) => nameOfNumber(n.number) === req.body.survivor);
+      if (!survivor) throw new NotFoundError('This server is not part of the database');
+      if (monitor.health(c.id).level !== 'stopped') {
+        throw new ConflictError('The database has a primary, or dbpilot does not know its state. Recovery is only for a database that stopped');
+      }
+      return {
+        operationId: begin(req, reply, 'recover', `${c.name}/${req.body.survivor}`, () => {
+          worker.abandon(c.id);
+          return planOperation(clusterDeps, c.id, 'recover', actorOf(req).email, () => ({ params: { survivor: survivor.id } }));
+        }),
       };
     },
   );

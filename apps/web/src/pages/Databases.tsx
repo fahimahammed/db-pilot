@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { type DatabaseSummary, request, type Server, type Started } from '../api.ts';
+import { ApiError, type DatabaseSummary, request, type Server, type Started } from '../api.ts';
 import { useRead, useSubmit, useUser } from '../data.tsx';
 import { Link, navigate } from '../router.tsx';
+import { EMPTY_PLACE, levelText, PlaceFields, placeBody } from './Members.tsx';
 import { Badge, Button, Card, CONTROL, ErrorNote, Field, Labeled, Loading, Note, Page, PRIMARY, type Tone } from '../ui.tsx';
 
 export const databasePath = (name: string): string => `/databases/${encodeURIComponent(name)}`;
@@ -40,7 +41,7 @@ export function Databases() {
             </h2>
             <DatabaseBadge database={database} />
           </div>
-          <p className="text-sm break-words">{`MongoDB ${database.version} on ${database.server}. One server, not highly available`}</p>
+          <p className="text-sm break-words">{`MongoDB ${database.version} on ${database.servers.join(', ')}. ${levelText(database)}`}</p>
           {database.problem && <p className="text-sm break-words">{database.problem}</p>}
         </Card>
       ))}
@@ -79,7 +80,7 @@ export const NoFreeServer = () => (
   </Note>
 );
 
-export function NewDatabaseFields({ form }: { form: ReturnType<typeof useNewDatabase> }) {
+export function NewDatabaseFields({ form }: { form: ReturnType<typeof useNewDatabase> & { isHighlyAvailable?: boolean } }) {
   return (
     <>
       <Field label="Name" value={form.name} onValue={form.setName} maxLength={32} autoComplete="off"
@@ -103,7 +104,7 @@ export function NewDatabaseFields({ form }: { form: ReturnType<typeof useNewData
           <li>Only this control server can use SSH on it. You can allow more addresses later.</li>
           <li>Nobody can reach the database until you allow an address.</li>
           <li>The SSH user of dbpilot loses full sudo and keeps only the dbpilot helper.</li>
-          <li>One server is not highly available. When it stops, the database stops.</li>
+          {!form.isHighlyAvailable && <li>One server is not highly available. When it stops, the database stops.</li>}
         </ul>
       </Note>
     </>
@@ -112,10 +113,22 @@ export function NewDatabaseFields({ form }: { form: ReturnType<typeof useNewData
 
 export function CreateDatabase() {
   const form = useNewDatabase();
+  const [three, setThree] = useState(false);
+  const [others, setOthers] = useState([EMPTY_PLACE, EMPTY_PLACE]);
+  const [warning, setWarning] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
   const { busy, error, submit } = useSubmit(async () => {
-    const { operationId } = await request<Started>('POST', '/api/clusters', form.body());
-    navigate(operationPath(operationId));
+    try {
+      const { operationId } = await request<Started>('POST', '/api/clusters', {
+        ...form.body(), ...(three && { others: others.map(placeBody), acceptPlacement: accepted }),
+      });
+      navigate(operationPath(operationId));
+    } catch (failure) {
+      if (!(failure instanceof ApiError && failure.code === 'not_confirmed')) throw failure;
+      setWarning(failure.message);
+    }
   });
+  const rest = form.free.filter((s) => s.name !== form.server?.name);
   return (
     <Page title="Create database">
       <ErrorNote>{form.readError}</ErrorNote>
@@ -124,7 +137,25 @@ export function CreateDatabase() {
       {form.server && (
         <Card>
           <form className="space-y-4" onSubmit={submit}>
-            <NewDatabaseFields form={form} />
+            <NewDatabaseFields form={{ ...form, isHighlyAvailable: three }} />
+            <label className="flex min-h-6 items-center gap-2 text-sm">
+              <input type="checkbox" className="size-5 shrink-0" checked={three} onChange={(e) => setThree(e.target.checked)} />
+              Three servers, highly available
+            </label>
+            {three && rest.length < 2 && <Note tone="warn">Three servers need two more free servers. You can also add them later.</Note>}
+            {three && others.map((place, i) => (
+              <PlaceFields key={i} label={`Server ${i + 2}`} free={rest.filter((s) => s.name === place.server || !others.some((p) => p.server === s.name))}
+                place={place} onPlace={(next) => setOthers(others.map((p, j) => (j === i ? next : p)))} />
+            ))}
+            {warning && (
+              <div className="space-y-2">
+                <Note tone="warn">{warning}</Note>
+                <label className="flex min-h-6 items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-5 shrink-0" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+                  I accept this. One problem there can stop more than one server
+                </label>
+              </div>
+            )}
             <ErrorNote>{error}</ErrorNote>
             <Button type="submit" busy={busy}>Create database</Button>
           </form>

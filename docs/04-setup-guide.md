@@ -7,7 +7,7 @@ Prepare the control VPS and the database servers, then run dbpilot. Check the [p
 | A. Prepare the control VPS | Usable today |
 | B. Prepare the database servers | Usable today |
 | C. Prepare R2 storage | Usable today |
-| D. Run dbpilot on the control VPS | Works from source. The packaged release is *target* |
+| D. Run dbpilot on the control VPS | From source, or from a signed release with the installer. The installer was not tried on a real VPS yet |
 | E. Create your first database | One node works, not yet tried on a real VPS. Three nodes are *target*, Phase 3 |
 
 > **On AWS EC2?** Do [Testing on AWS EC2](./08-aws-ec2-testing.md) first. It covers servers, security groups and an important kernel fix.
@@ -209,9 +209,27 @@ Then open `http://localhost:3000` on your PC. Keep the terminal open while you u
 
 If port 3000 is in use on your PC, use `ssh -L 3001:127.0.0.1:3000 ...` and open `http://localhost:3001`.
 
-### Packaged release
+### Signed release
 
-*Target: Phase 4.* The installer, HTTPS and your own address such as `dbpilot.example.com` are covered in [Production deployment](./06-production-deployment.md).
+On a fresh Ubuntu 24.04 x86_64 control VPS, with a domain such as `dbpilot.example.com` that points to it and ports 80 and 443 open:
+
+```bash
+v=1.0.0
+curl -fLO "https://github.com/fahimahammed/db-pilot/releases/download/v$v/install.sh"
+sudo sh install.sh --domain dbpilot.example.com "$v"
+```
+
+The installer checks the signature of the release and every file in it before it changes anything. It installs Caddy, a `dbpilot` user, the release with its own Node.js in `/opt/dbpilot`, and the services `dbpilot` and `dbpilot-update.path`. It prints a setup code. Open `https://dbpilot.example.com/` and enter it.
+
+It refuses another Ubuntu, a server where dbpilot is already installed, and a Caddyfile with sites of its own. It never touches `/var/lib/dbpilot` of an earlier installation.
+
+| Task | Command |
+|---|---|
+| Run a CLI command | `sudo -u dbpilot dbpilot <command>` |
+| Update | `sudo dbpilot-update 1.1.0`, or **Users** in the console |
+| Read its log | `journalctl --unit dbpilot.service` |
+
+More in [Production deployment](./06-production-deployment.md).
 
 ### Move to a new control VPS
 
@@ -224,7 +242,7 @@ Never run both at once.
 
 ## E. Create your first database
 
-*One node works now, but was tested with a simulated server only. Use a throwaway server and fake data. Three nodes arrive in Phase 3.*
+*One and three servers work now, but were tested with simulated servers only. Use throwaway servers and fake data.*
 
 1. Add the server under **Servers** and check it. Every blocking check must pass.
 2. Open **Databases** and choose **Create database**. Enter a name and the server's own IPv4 address, which `ip -4 addr` shows on the server. If applications use another public address, as on AWS EC2, enter that too.
@@ -238,6 +256,25 @@ Never run both at once.
 ```bash
 mongosh "<the address that you stored>" --tlsCAFile ./shop-ca.pem
 ```
+
+### Three servers
+
+Only three servers are highly available. When one stops, another one becomes primary within some seconds. Applications see a short pause in writes, and writes that they sent with `w: "majority"` are never lost. Two servers are **not** highly available: when either one stops, writes stop.
+
+1. Give every server a **place** under **Servers**, such as `hetzner fsn1-dc14` or `aws eu-central-1a`. dbpilot asks you to confirm when two servers of a database share a place or a public address, and refuses one machine twice.
+2. The servers must reach each other on port 27017 over their own addresses. On AWS EC2, allow port 27017 from `sg-db` in the security group. The check before creation says which server cannot reach which.
+3. Choose **Three servers, highly available** when you create the database, or open an existing one and use **Add servers**. A new server copies all data while the database keeps working, and votes only when it has all of it. With much data this takes hours.
+4. The database page lists the servers with their state, delay and vote, and every change of the primary.
+
+Applications get an address with all servers. Without a DNS name and with public addresses that differ from the servers' own ones, as on AWS EC2, that address works only inside the private network. Use a DNS name for applications elsewhere: dbpilot then also keeps `primary.<name>.db.<zone>` pointing to the current primary, for tools that can use only one address.
+
+**Switch the primary** before work on the primary's server. Nothing restarts.
+
+**Replace** a server that is broken or that you want to move. The new one gets its vote before the old one loses its own. If the old server is destroyed, tick that box, and delete it at your provider first: a server that comes back later must never find its old place open.
+
+**Remove** a server only when you want fewer. Two remaining servers are not highly available.
+
+When two of three servers stop, writes stop. Follow [R2](./07-operations-runbook.md#r2-two-nodes-are-down).
 
 ### Use a name in place of an IP address
 

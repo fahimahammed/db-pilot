@@ -58,8 +58,42 @@ describe('Cloudflare', () => {
     const api = new Cloudflare('t', reply(503, {}) as typeof fetch);
     await expect(api.findZone('example.com')).rejects.toThrow(ConnectionLostError);
   });
+  test('the records of the database become exactly the wanted ones', async () => {
+    let records: Record<string, unknown>[] = [{ id: 'other', type: 'A', name: 'www.example.com', content: '9.9.9.9', comment: null }];
+    const calls: string[] = [];
+    let next = 0;
+    const api = new Cloudflare('t', (async (url: string, init: RequestInit) => {
+      const id = new URL(url).pathname.split('/')[6];
+      const body = init.body ? JSON.parse(String(init.body)) as object : {};
+      if (init.method !== 'GET') calls.push(String(init.method));
+      if (init.method === 'POST') records.push({ ...body, id: `r${next++}` });
+      if (init.method === 'PUT') records = records.map((r) => (r['id'] === id ? { ...body, id } : r));
+      if (init.method === 'DELETE') records = records.filter((r) => r['id'] !== id);
+      return Response.json({ success: true, result: init.method === 'GET' ? records : {} });
+    }) as typeof fetch);
+    const member = (number: number, isListed = true) => ({ number, publicAddress: `1.1.1.${number}`, isListed });
+    const names = (type: string) => records.filter((r) => r['type'] === type).map((r) => (r['data'] as { target: string } | undefined)?.target ?? r['name']);
+    const three = recordsFor('shop', 'example.com', [member(1), member(2), member(3, false)], '1.1.1.1');
+    expect(await api.isPublished(ZONE, three, 'mark')).toBe(false);
+    await api.publish(ZONE, three, 'mark');
+    expect(await api.isPublished(ZONE, three, 'mark')).toBe(true);
+    expect(names('SRV')).toEqual(['n1.shop.db.example.com', 'n2.shop.db.example.com']);
+    const replaced = recordsFor('shop', 'example.com', [member(1), member(3), member(4)], '1.1.1.3');
+    await api.publish(ZONE, replaced, 'mark');
+    expect(await api.isPublished(ZONE, replaced, 'mark')).toBe(true);
+    expect(names('A')).not.toContain('n2.shop.db.example.com');
+    expect(names('A')).toContain('www.example.com');
+    calls.length = 0;
+    await api.publish(ZONE, replaced, 'mark');
+    await api.pointTo(ZONE, 'primary.shop.db.example.com', '1.1.1.3', 'mark');
+    expect(calls).toEqual([]);
+    await api.pointTo(ZONE, 'primary.shop.db.example.com', '1.1.1.4', 'mark');
+    expect(records.find((r) => r['name'] === 'primary.shop.db.example.com')).toMatchObject({ content: '1.1.1.4', proxied: false });
+    await api.pointTo(ZONE, 'www.example.com', '1.1.1.4', 'mark');
+    expect(calls).toEqual(['PUT']);
+  });
   test('reads every page before it says that a name is free', async () => {
-    const wanted = recordsFor('shop', 'example.com', '1.2.3.4');
+    const wanted = recordsFor('shop', 'example.com', [{ number: 1, publicAddress: '1.2.3.4', isListed: true }], '1.2.3.4');
     const pages: string[] = [];
     const api = new Cloudflare('t', (async (url: string) => {
       const page = new URL(url).searchParams.get('page') ?? '';

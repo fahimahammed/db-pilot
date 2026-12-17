@@ -23,9 +23,12 @@ const Port = z.int().min(1).max(65535).default(22);
 const ServerView = z.object({
   id: z.string(), name: z.string(), host: z.string(), port: z.number(),
   username: z.string(), hostKey: z.string(),
+  /** Where it stands, in the words of a person. */
+  location: z.string(),
   /** The database whose data is on this server. A deleted database keeps its data there. */
   usedBy: z.string().nullable(),
 });
+const Location = z.string().trim().max(60);
 const FindingView = z.object({
   code: z.string(), level: z.enum(['block', 'warn']), message: z.string(),
 });
@@ -99,6 +102,7 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
           host: Host,
           port: Port,
           username: z.string().regex(LOGIN_NAME, 'enter the login user of the server'),
+          location: Location.default(''),
           privateKey: z.string().min(1).max(20_000),
           hostKey: z.string().regex(HOST_KEY, 'enter the fingerprint that you confirmed'),
         }),
@@ -106,7 +110,7 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
       },
     },
     async (req, reply) => {
-      const { name, host, port, username, privateKey, hostKey } = req.body;
+      const { name, host, port, username, privateKey, hostKey, location } = req.body;
       if (servers.list().some((s) => s.name === name)) {
         throw new ConflictError(`A server named ${name} already exists`);
       }
@@ -117,9 +121,28 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
       const id = randomUUID();
       const keySealed = sealServerKey(keys, id, privateKey);
       change(req, event, () =>
-        servers.add({ id, name, host, port, username, keyPath: null, keySealed, hostKey }),
+        servers.add({ id, name, host, port, username, keyPath: null, keySealed, hostKey, location: safeText(location) }),
       );
       return reply.code(201).send({ id });
+    },
+  );
+
+  app.patch(
+    '/api/servers/:name',
+    {
+      config: { access: ['owner'] },
+      schema: {
+        params: z.object({ name: z.string().max(32) }), body: z.strictObject({ location: Location }),
+        response: { 200: z.object({ location: z.string() }) },
+      },
+    },
+    async (req) => {
+      const { id, name } = servers.getByName(req.params.name);
+      const location = safeText(req.body.location);
+      return change(req, { action: 'server.location', target: name }, () => {
+        servers.setLocation(id, location);
+        return { location };
+      });
     },
   );
 

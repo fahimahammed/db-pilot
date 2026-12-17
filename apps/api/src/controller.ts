@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { connectMongo } from '@dbpilot/cluster';
+import { connectMongo, sendMail } from '@dbpilot/cluster';
 import { openSsh, scanHostKey } from '@dbpilot/ssh';
 import { AccessStore, KeyRing, openDatabase, type Paths, SqliteOperationStore } from '@dbpilot/store';
 import { type AppDeps, buildApp } from './app.ts';
@@ -17,6 +17,8 @@ const STOP_MS = 20_000;
 
 export interface ControllerOptions extends Paths {
   port: number;
+  version?: string;
+  update?: { requestFile: string; resultFile: string };
   publicUrl: URL | null;
   /** Folder of the built console. */
   webDir: string;
@@ -61,10 +63,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
       publicUrl,
       web,
       now: Date.now,
+      ...(options.version !== undefined && { version: options.version }),
+      ...(options.update !== undefined && { update: options.update }),
       logger,
       ssh: { scanHostKey, openSsh },
       cluster: {
-        connectMongo, importsDir, fetch, resolve: resolve4,
+        connectMongo, importsDir, fetch, resolve: resolve4, sendMail,
         helperFile: (arch) => {
           const file = join(helperDir, `dbpilot-helper-linux-${arch}`);
           return existsSync(file) ? readFileSync(file) : undefined;

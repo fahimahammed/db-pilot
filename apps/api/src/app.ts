@@ -19,6 +19,7 @@ import { Monitor, Worker } from '@dbpilot/cluster';
 import { adminRoutes } from './routes/admin.ts';
 import { backupRoutes } from './routes/backups.ts';
 import { clusterRoutes } from './routes/clusters.ts';
+import { upkeepRoutes } from './routes/upkeep.ts';
 import { operationRoutes } from './routes/operations.ts';
 import { serverRoutes } from './routes/servers.ts';
 import { sessionRoutes } from './routes/session.ts';
@@ -34,13 +35,17 @@ export interface AppDeps {
   /** The built console, or null when there is none. */
   web: WebFiles | null;
   now: () => number;
+  /** The release that runs, or dev. The updater waits for it in /api/health. */
+  version?: string;
+  /** Where the root updater takes requests and leaves its result. Only installed controllers have it. */
+  update?: { requestFile: string; resultFile: string };
   logger: FastifyServerOptions['logger'];
   ssh: {
     scanHostKey(t: { host: string; port: number }): Promise<string>;
     openSsh(t: SshTarget, expectedFingerprint: string): Promise<RemoteSession>;
   };
   /** What operations on database servers need, beside the things above. */
-  cluster: Pick<ClusterDeps, 'connectMongo' | 'helperFile' | 'importsDir' | 'resolve' | 'fetch' | 'wait'>;
+  cluster: Pick<ClusterDeps, 'connectMongo' | 'helperFile' | 'importsDir' | 'resolve' | 'fetch' | 'wait' | 'sendMail'>;
   /** For tests of the rules that apply to every route. */
   extraRoutes?: (app: App) => void;
   onRoute?: (method: string, url: string) => void;
@@ -192,8 +197,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   app.get(
     '/api/health',
-    { config: { access: 'public' }, schema: { response: { 200: z.object({ ok: z.boolean() }) } } },
-    async () => ({ ok: true }),
+    { config: { access: 'public' }, schema: { response: { 200: z.object({ ok: z.boolean(), version: z.string() }) } } },
+    async () => ({ ok: true, version: deps.version ?? 'dev' }),
   );
   app.get('/api/openapi.json', { config: { access: ANY_ROLE }, schema: { hide: true } }, async () =>
     app.swagger(),
@@ -203,7 +208,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   serverRoutes(app, routeDeps);
   operationRoutes(app, routeDeps);
   const services = { deps: clusterDeps, worker, monitor };
-  backupRoutes(app, routeDeps, services, clusterRoutes(app, routeDeps, services));
+  const tools = clusterRoutes(app, routeDeps, services);
+  backupRoutes(app, routeDeps, services, tools);
+  upkeepRoutes(app, routeDeps, services, tools);
   if (web) assetRoutes(app, web);
   deps.extraRoutes?.(app);
 

@@ -1,0 +1,31 @@
+[Unit]
+Description=dbpilot controller
+Documentation=https://github.com/fahimahammed/db-pilot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dbpilot
+Group=dbpilot
+EnvironmentFile=/etc/dbpilot/env
+ExecStart=/opt/dbpilot/current/node/bin/node /opt/dbpilot/current/apps/api/src/main.ts
+Restart=on-failure
+RestartSec=5
+# Longer than the 30 seconds the controller waits for running work.
+TimeoutStopSec=40
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/dbpilot /etc/dbpilot/keys
+
+[Install]
+WantedBy=multi-user.target

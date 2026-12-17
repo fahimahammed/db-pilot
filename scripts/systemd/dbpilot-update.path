@@ -1,0 +1,9 @@
+[Unit]
+Description=Starts a dbpilot update when an owner asks for one
+
+[Path]
+PathChanged=/var/lib/dbpilot/update/request.json
+Unit=dbpilot-update.service
+
+[Install]
+WantedBy=multi-user.target

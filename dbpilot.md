@@ -22,11 +22,13 @@ Priorities used below: **P0** = first production release, **P1** = next release,
 | D4 | **MongoDB handles failover. dbpilot only observes it** | The controller must never be a single point of failure for database traffic. |
 | D5 | **Clients use a `mongodb+srv://` address with stable per-member hostnames** | Drivers find the new primary themselves, so failover does not wait for a DNS change. A separate "current primary" record exists only for tools that cannot use a replica set address. |
 | D6 | **Native packages with systemd** on database servers, not containers | Physical restore has to stop and start `mongod`. Native services keep that path simple and match the procedures in [`docs/mongodb/`](./docs/mongodb/README.md). |
-| D7 | **Manage servers over SSH with a small root-owned helper**, not a custom always-on agent | There is no dbpilot daemon to patch on every server. Standard tools (`pbm-agent`, metrics and log shippers) still run on each node. |
+| D7 | **Manage servers over SSH with a small root-owned helper**, not a custom always-on agent | There is no dbpilot daemon to patch on every server. `pbm-agent` is the only extra service that runs on each node. |
 | D8 | **A restore creates a new cluster by default** | A wrong timestamp must not destroy the only good copy. |
 | D9 | **Auto scaling starts as recommendations.** Automatic actions come later, and only on supported cloud providers | Software cannot add CPU or RAM to a server you own. More replicas add read capacity, not write capacity. |
 | D10 | **First release is self-hosted, for one organisation.** Selling it as a public service is blocked until a legal review | See the licence warning below. |
-| D11 | **The controller stores its state in one SQLite file**, not PostgreSQL | There is one controller VPS and few writes, so a separate database server adds work without benefit. Metrics and logs are stored elsewhere. The trade-off is that only one controller can be active, which the design already assumes. |
+| D11 | **The controller stores its state in one SQLite file**, not PostgreSQL | There is one controller VPS and few writes, so a separate database server adds work without benefit. The trade-off is that only one controller can be active, which the design already assumes. |
+| D12 | **The controller installs natively with systemd**, not with Docker Compose (decided 2026-12-17) | One signed release holds dbpilot and its Node.js. Each version has its own folder under `/opt/dbpilot/releases/`, and `current` points to the running one. An update switches that link and a failed one switches it back, with the database copied first. Caddy from Ubuntu serves HTTPS. Nothing extra to run or patch. |
+| D13 | **Server logs are read on demand**, not shipped to a log store (decided 2026-12-17) | The helper reads the MongoDB and backup agent logs over SSH when someone asks. Every step of every operation is kept in SQLite. No agent runs on database servers, and no second copy of the logs needs protecting. Metrics come from the controller's checks every minute. |
 
 > **⚠️ Licence warning: resolve before selling hosting.** MongoDB and PSMDB use the Server Side Public License (SSPL). MongoDB's FAQ says a company offering publicly available MongoDB as a service "must release the software it uses to offer such service under the terms of the SSPL", including management, UI, API, automation, monitoring, backup and hosting software. Internal use is not treated as offering it to third parties. [S4] This is a business decision that needs a lawyer. The options are to release the whole service under SSPL, to obtain a commercial licence, or to stay self-hosted.
 
@@ -155,22 +157,18 @@ flowchart TB
         FW["nftables<br/>default deny"]
         Mongod["mongod<br/>PSMDB 8.0"]
         PBM["pbm-agent"]
-        Exp["node_exporter and<br/>mongodb_exporter"]
-        Ship["vmagent and Vector"]
         Helper["dbpilot helper<br/>runs on demand, then exits"]
         Data[("Data volume")]
         FW --> Mongod
         Mongod --> Data
         PBM --> Mongod
-        Exp --> Mongod
-        Ship --> Exp
         Helper -.-> Mongod
         Helper -.-> FW
         Helper -.-> PBM
     end
     Ctl["Controller"] -->|"SSH, pinned host key"| Helper
     PBM --> Store[("S3 storage")]
-    Ship -->|"TLS push"| Ctl
+    Ctl -->|"TLS, status every minute"| Mongod
 ```
 
 Metrics and logs are pushed out, so no monitoring port is opened on a database server.
@@ -506,9 +504,9 @@ The controller can reach every database server, so it is the most valuable targe
 | Database | PSMDB 8.0 on Ubuntu 24.04 `amd64` | One combination tested properly first. Add `arm64` and 26.04 later |
 | Backup | Percona Backup for MongoDB | Physical, incremental and point-in-time recovery |
 | Migration | Percona ClusterSync for MongoDB 1.x | Continuous sync. The target must be PSMDB, which matches D1 |
-| Metrics and logs | VictoriaMetrics, VictoriaLogs, vmalert, vmagent, Vector | Light enough for one controller, with push-based collection |
+| Metrics and logs | The controller checks every member over TLS each minute. Server logs are read on demand through the helper. Operation events are kept in SQLite (D13) | Nothing to run on database servers, and no log store to protect |
 | Storage | Cloudflare R2 for VPS testing and production. RustFS is the self-hosted option | RustFS reached 1.0 in September 2026. MinIO's community repository is archived. R2's free tier includes 10 GB [S14][S16][S17] |
-| Controller packaging | Docker Compose with Caddy on the control VPS. Runs from source with `pnpm` until Phase 4 | Simple install, automatic HTTPS and rollback |
+| Controller packaging | Native systemd service from a signed release, with its own Node.js, under `/opt/dbpilot`. Caddy from Ubuntu for HTTPS. `install.sh` installs it and `dbpilot-update` updates it (D12) | One command to install, automatic HTTPS, and a rollback that is one link switch |
 | Tests | Vitest, Playwright, real VPS servers | Containers cannot prove systemd, kernel or reboot behaviour |
 
 > **Kernel check:** MongoDB warns that Linux kernels 6.19 to 7.0.13 can crash it, and that some releases exit at startup on Ubuntu's `7.0.0-XX-generic` kernels. Preflight must block these combinations. **Ubuntu 24.04 is affected too:** on 2026-12-16 its normal AWS kernel and its optional HWE kernel were both 7.0.0, while the standard and `linux-aws-lts-24.04` kernels stayed on 6.8. Database servers must stay on 6.8, and dbpilot must also check the kernel that will start after the next reboot. [S10][S18]

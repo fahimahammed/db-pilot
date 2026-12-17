@@ -27,6 +27,74 @@ type State = Pick<FakeServer, 'users' | 'databases'>;
 const history = new WeakMap<FakeBucket, { at: number; state: State }[]>();
 const codeError = (codeName: string, message = codeName) => Object.assign(new Error(message), { codeName });
 
+interface FakeConfig {
+  _id: string;
+  version: number;
+  members: { _id: number; host: string; votes?: number; priority?: number }[];
+}
+const votes = (m: FakeConfig['members'][number]): boolean => m.votes !== 0;
+
+/** What the members of one replica set share. A fake copy is complete as soon as `copying` ends. */
+class FakeSet {
+  config: FakeConfig | null = null;
+  users = new Map<string, { password: string; roles: Doc[] }>();
+  databases = new Map<string, Doc[]>();
+  roles = new Map<string, Doc>();
+  servers = new Map<number, FakeServer>();
+  term = 0;
+  electedAt = 0;
+  lastPrimary: FakeServer | undefined;
+
+  copy(): FakeSet {
+    const set = new FakeSet();
+    Object.assign(set, structuredClone({ users: this.users, databases: this.databases, roles: this.roles, term: this.term }));
+    return set;
+  }
+  /** Elects as MongoDB does: only with a majority, and only a member that votes and has the data. */
+  primary(except?: FakeServer): FakeServer | undefined {
+    const voters = (this.config?.members ?? []).filter(votes).map((m) => this.servers.get(m._id));
+    const up = voters.filter((v) => v?.works);
+    if (up.length * 2 <= voters.length) return undefined;
+    if (this.lastPrimary !== except && this.lastPrimary && up.includes(this.lastPrimary)) return this.lastPrimary;
+    const next = up.find((v) => v !== except && v?.copying === 0);
+    if (!next) return undefined;
+    this.term++;
+    this.electedAt = next.now();
+    return (this.lastPrimary = next);
+  }
+}
+
+/** Several fake servers that can reach each other, if their firewalls allow it. */
+export class FakeNetwork {
+  readonly servers: FakeServer[];
+  constructor(...servers: FakeServer[]) {
+    this.servers = servers;
+    for (const [i, server] of servers.entries()) {
+      server.network = this;
+      server.port = i + 1;
+    }
+  }
+  at = (address: string): FakeServer => {
+    const found = this.servers.find((s) => s.address === address);
+    if (!found) throw new Error(`Cannot connect: nothing at ${address}`);
+    return found;
+  };
+  openSsh: OpenSsh = async (target, key) => this.at(target.host).openSsh(target, key);
+  connectMongo: ConnectMongo = async (target) => {
+    const server = this.servers.find((s) => s.port === target.port);
+    if (!server) throw new ConnectionLostError('nothing listens');
+    return server.connectMongo(target);
+  };
+  wait = async (ms: number): Promise<void> => {
+    for (const server of this.servers) await server.wait(ms);
+    // Work that waits for long lets others go on.
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  get primary(): FakeServer | undefined {
+    return this.servers.map((s) => s.set.primary()).find((p) => p !== undefined);
+  }
+}
+
 /**
  * For tests only. A database server that behaves like a real one with the real helper, as far as
  * the controller can see. It is not MongoDB and not Linux: those are tested on a VPS.
@@ -39,15 +107,25 @@ export class FakeServer {
   /** Every finished change, in order. */
   changes: string[] = [];
   packages: Record<string, string> = {};
+  /** The MongoDB program that runs. It changes only with a restart. */
+  running: string | undefined;
+  /** What `logs.read` finds, newest last. */
+  logLines: string[] = [];
+  #restartNeeded = false;
   mongod = { active: 'inactive', enabled: 'disabled' };
   rules: Rules | null = null;
   saved: Rules | null = null;
   pending: { id: string; sha: string; rules: Rules } | null = null;
   configured: Doc = {};
   certificate = '';
-  replicaSet: { _id: string; version: number; members: { _id: number; host: string }[] } | null = null;
-  users = new Map<string, { password: string; roles: Doc[] }>();
-  databases = new Map<string, Doc[]>();
+  set = new FakeSet();
+  address: string;
+  port = 1;
+  network: FakeNetwork | undefined;
+  /** How often somebody must look before the copy of the data is done. */
+  copying = 0;
+  copyRounds = 2;
+  lag = 0;
   imported = '';
   busy = false;
   down = false;
@@ -55,13 +133,42 @@ export class FakeServer {
   storage: FakeBucket | undefined;
   backupArgs: { password: string; archive: boolean; storage: Doc } | null = null;
   agent = { active: 'inactive', enabled: 'disabled' };
-  roles = new Map<string, Doc>();
   now: () => number = Date.now;
   /** What PBM says in place of doing its work. */
   pbmError = '';
   /** Called before each command. Throw to lose the connection before it, or return a function to lose it after. */
   trouble: ((command: string, index: number) => (() => void) | undefined) | undefined;
   #count = 0;
+
+  constructor(address = '10.0.0.5') {
+    this.address = address;
+    this.facts['printenv SSH_CONNECTION'] = `10.0.0.1 50000 ${address} 22\n`;
+  }
+
+  get replicaSet() { return this.set.config; }
+  get users() { return this.set.users; }
+  set users(users) { this.set.users = users; }
+  get databases() { return this.set.databases; }
+  set databases(databases) { this.set.databases = databases; }
+  get roles() { return this.set.roles; }
+
+  get works(): boolean {
+    return !this.down && this.mongod.active === 'active';
+  }
+  get isPrimary(): boolean {
+    return this.works && this.set.primary() === this;
+  }
+  /** The server behind a name in the replica set, as this server finds it. */
+  #peer(host: string): FakeServer | undefined {
+    const name = host.replace(/:27017$/, '');
+    const { address, hostname, hosts = [] } = this.configured as { address?: string; hostname?: string; hosts?: { address: string; hostname: string }[] };
+    if (name === address || name === hostname) return this;
+    const ip = hosts.find((h) => h.hostname === name)?.address ?? name;
+    return this.network?.servers.find((s) => s.address === ip);
+  }
+  #reaches(other: FakeServer): boolean {
+    return other === this || (other.works && (other.rules?.clients ?? []).some((c) => c === `${this.address}/32` || c === '0.0.0.0/0'));
+  }
 
   /** The firewall refuses new SSH connections of the controller. */
   get locksOut(): boolean {
@@ -82,7 +189,7 @@ export class FakeServer {
         after?.();
         return result;
       },
-      forward: async () => ({ port: 1, close() {} }),
+      forward: async () => ({ port: this.port, close() {} }),
       close: () => { open = false; },
     };
   };
@@ -117,6 +224,11 @@ export class FakeServer {
       const file = this.files.get(HELPER);
       return file ? ok(`${hash(file)}  ${HELPER}\n`) : no();
     }
+    const reach = /^timeout 5 bash -c '<\/dev\/tcp\/([\d.]+)\/27017'$/.exec(command);
+    if (reach) {
+      const other = this.#peer(reach[1] ?? '');
+      return other && this.#reaches(other) ? ok() : no(124);
+    }
     if (command.startsWith('cat /proc/stat')) return ok(HOST_SAMPLE);
     if (command === `sudo -n ${HELPER}`) {
       return helperAllowed && this.files.has(HELPER) ? ok(JSON.stringify(this.#helper(input))) : no();
@@ -145,6 +257,11 @@ export class FakeServer {
       this.changes.push(name);
       return { protocol: 1, ok: true };
     };
+    if (op === 'logs.read') {
+      const wanted = String(args['contains']).toLowerCase();
+      const found = this.logLines.filter((l) => l.toLowerCase().includes(wanted));
+      return { protocol: 1, ok: true, result: { lines: found.slice(-Number(args['lines'])), truncated: found.length > Number(args['lines']) } };
+    }
     if (op === 'status') {
       return {
         protocol: 1, ok: true,
@@ -159,9 +276,13 @@ export class FakeServer {
     if (old?.['operationId'] === id && old['argsSha256'] !== sha) return fail('this operation was already done with different content');
     switch (op) {
       case 'system.prepare': return done();
-      case 'mongodb.install':
-        this.packages['percona-server-mongodb-server'] = `${String(args['version'])}.noble`;
+      case 'mongodb.install': {
+        const before = this.packages['percona-server-mongodb-server'];
+        const wanted = `${String(args['version'])}.noble`;
+        if (before !== undefined && before !== wanted) this.#restartNeeded = true;
+        this.packages['percona-server-mongodb-server'] = wanted;
         return done();
+      }
       case 'firewall.apply': {
         const rules = args as unknown as Rules;
         this.pending = { id, sha, rules };
@@ -175,7 +296,12 @@ export class FakeServer {
         return done('firewall.apply', { operationId: id, argsSha256: hash(JSON.stringify(this.saved)) });
       case 'mongodb.configure': {
         if (!this.saved) return fail('the firewall is not active');
-        const restarts = this.configured['maxConnections'] !== args['maxConnections'] || this.mongod.active !== 'active';
+        const restarts = this.configured['maxConnections'] !== args['maxConnections'] || this.mongod.active !== 'active' ||
+          this.#restartNeeded;
+        if (restarts) {
+          this.running = this.packages['percona-server-mongodb-server']?.replace('.noble', '');
+          this.#restartNeeded = false;
+        }
         this.configured = args;
         this.mongod = { active: 'active', enabled: 'enabled' };
         if (restarts) this.certificate = new X509Certificate(String(args['certificate'])).toString();
@@ -193,6 +319,7 @@ export class FakeServer {
         const wanted = args as unknown as NonNullable<FakeServer['backupArgs']>;
         if (this.users.get('dbpilot-backup')?.password !== wanted.password) return fail('PBM cannot log in');
         if (!this.packages['percona-backup-mongodb']) return fail('PBM is not installed');
+        if (args['member'] && !this.replicaSet?.members.some((m) => m.host === args['member'])) return fail('PBM does not know the agent');
         this.backupArgs = wanted;
         this.agent = { active: 'active', enabled: 'enabled' };
         return done();
@@ -234,40 +361,97 @@ export class FakeServer {
   }
 
   connectMongo: ConnectMongo = async ({ login }) => {
-    if (this.mongod.active !== 'active') throw new ConnectionLostError('MongoDB does not answer');
+    if (!this.works) throw new ConnectionLostError('MongoDB does not answer');
     if (login && this.users.get(login.username)?.password !== login.password) throw new LoginRefusedError('refused');
     return {
       command: async (database, command) => {
-        this.trouble?.(`mongo ${Object.keys(command)[0]}`, this.#count++);
-        return this.#command(database, command, login !== null);
+        const after = this.trouble?.(`mongo ${Object.keys(command)[0]}`, this.#count++);
+        const answer = this.#command(database, command, login !== null);
+        after?.();
+        return answer;
       },
       shownCertificate: async () => this.certificate,
       close: async () => {},
     };
   };
 
+  #status(): Doc {
+    const primary = this.set.primary();
+    const members = (this.replicaSet?.members ?? []).map(({ _id }) => {
+      const server = this.set.servers.get(_id);
+      const healthy = server !== undefined && this.#reaches(server) && server.works;
+      const state = !healthy ? 8 : server.copying > 0 ? 5 : server === primary ? 1 : 2;
+      if (healthy && server.copying > 0) server.copying--;
+      const optimeDate = new Date(state === 1 ? this.now() : state === 2 ? this.now() - server!.lag * 1000 : 0);
+      return {
+        _id, health: healthy ? 1 : 0, state, optimeDate, ...(server === this && { self: true }),
+        ...(state === 1 && { electionDate: new Date(this.set.electedAt) }),
+      };
+    });
+    return { set: this.replicaSet?._id, term: this.set.term, myState: members.find((m) => m.self)?.state, members };
+  }
+
+  /** Refuses what MongoDB refuses. A vote before the data is there is allowed by MongoDB, but never by dbpilot. */
+  #reconfigure(next: FakeConfig, force: boolean): void {
+    const old = this.replicaSet;
+    if (!old) throw codeError('NotYetInitialized');
+    if (next.version <= old.version) throw codeError('NewReplicaSetConfigurationIncompatible');
+    const voters = (c: FakeConfig) => c.members.filter(votes).map((m) => m._id);
+    const changed = [...voters(old).filter((id) => !voters(next).includes(id)), ...voters(next).filter((id) => !voters(old).includes(id))];
+    if (!force && changed.length > 1) throw codeError('NewReplicaSetConfigurationIncompatible', 'at most one voting member');
+    const servers = new Map(next.members.map((m) => [m._id, this.#peer(m.host) ?? this.set.servers.get(m._id)]));
+    if (![...servers.values()].includes(this)) throw codeError('NewReplicaSetConfigurationIncompatible', 'this member is not in it');
+    for (const [id, server] of servers) {
+      const isNew = !old.members.some((m) => m._id === id);
+      if (!server || (isNew && (!this.#reaches(server) || !server.#reaches(this)))) throw codeError('NodeNotFound', `cannot reach member ${id}`);
+      if (changed.includes(id) && server.copying > 0) throw new Error(`BROKEN RULE: member ${id} got a vote before it had the data`);
+      if (isNew && server.replicaSet) throw codeError('NewReplicaSetConfigurationIncompatible', 'it belongs to another set');
+      if (isNew && voters(next).includes(id)) throw new Error(`BROKEN RULE: member ${id} joined with a vote`);
+    }
+    const up = next.members.filter((m) => votes(m) && servers.get(m._id)?.works);
+    if (!force && up.length * 2 <= voters(next).length) throw codeError('CurrentConfigNotCommittedYet');
+    const gone = old.members.flatMap((m) => (servers.has(m._id) ? [] : [this.set.servers.get(m._id)]));
+    if (force) {
+      // Members that are left out know nothing of this, and keep their own copy with the old configuration.
+      const { servers: before, lastPrimary } = this.set;
+      this.set = Object.assign(this.set.copy(), { servers: before, lastPrimary: lastPrimary === this ? this : undefined });
+    } else {
+      for (const server of gone) if (server) server.set = server.set.copy();
+    }
+    this.set.config = structuredClone(next);
+    this.set.servers = servers as Map<number, FakeServer>;
+    for (const server of servers.values()) {
+      if (!server || server.set === this.set) continue;
+      server.set = this.set;
+      server.copying = server.copyRounds;
+    }
+  }
+
   #command(database: string, command: Doc, loggedIn: boolean): Doc {
     const name = Object.keys(command)[0] ?? '';
     const value = command[name];
     if (name === 'hello') {
-      return this.replicaSet ? { setName: this.replicaSet._id, isWritablePrimary: true } : { isreplicaset: true };
+      if (!this.replicaSet) return { isreplicaset: true };
+      return { setName: this.replicaSet._id, isWritablePrimary: this.isPrimary, secondary: !this.isPrimary && this.copying === 0 };
     }
     const localhostException = this.users.size === 0 && ['replSetInitiate', 'createUser'].includes(name);
     if (!loggedIn && !localhostException) throw codeError('Unauthorized');
+    const forced = name === 'replSetReconfig' && command['force'] === true;
+    if (WRITES.has(name) && !forced && !this.isPrimary) throw codeError('NotWritablePrimary', 'not primary');
     const cursor = (firstBatch: unknown[]) => ({ cursor: { firstBatch } });
     switch (name) {
       case 'ping': return {};
       case 'replSetInitiate':
         if (this.replicaSet) throw codeError('AlreadyInitialized');
-        this.replicaSet = { version: 1, ...(value as { _id: string; members: { _id: number; host: string }[] }) };
+        this.set.config = { version: 1, ...(value as Omit<FakeConfig, 'version'>) };
+        this.set.servers.set(0, this);
         return {};
       case 'replSetGetConfig': return { config: structuredClone(this.replicaSet) };
-      case 'replSetReconfig': {
-        const next = value as NonNullable<FakeServer['replicaSet']>;
-        if (next.version <= (this.replicaSet?.version ?? 0)) throw codeError('NewReplicaSetConfigurationIncompatible');
-        this.replicaSet = next;
+      case 'replSetGetStatus': return this.#status();
+      case 'replSetReconfig': this.#reconfigure(value as FakeConfig, forced); return {};
+      case 'replSetStepDown':
+        if (!this.set.primary(this) || this.set.lastPrimary === this) throw codeError('ExceededTimeLimit', 'No electable secondaries caught up');
         return {};
-      }
       case 'rotateCertificates':
         this.certificate = new X509Certificate(String(this.configured['certificate'])).toString();
         return {};
@@ -306,6 +490,7 @@ export class FakeServer {
         }
         return cursor((this.databases.get(`${database}.${String(value)}`) ?? [])
           .filter((d) => d['_id'] === (command['filter'] as Doc)['_id']));
+      case 'buildInfo': return { version: this.running ?? 'unknown' };
       case 'serverStatus':
         return {
           uptime: 90_000, connections: { current: 20, available: 980 },
@@ -316,6 +501,11 @@ export class FakeServer {
     throw new Error(`The fake MongoDB does not know: ${name}`);
   }
 }
+
+const WRITES = new Set([
+  'replSetReconfig', 'replSetStepDown', 'createRole', 'updateRole', 'dropRole', 'createUser', 'updateUser', 'dropUser', 'drop',
+  'dropDatabase', 'update',
+]);
 
 export const HOST_SAMPLE = `cpu  100 0 100 700 100 0 0 0 0 0
 cpu0 100 0 100 700 100 0 0 0 0 0

@@ -1,3 +1,5 @@
+import { Alerts } from './pages/Alerts.tsx';
+import { Logs } from './pages/Logs.tsx';
 import { Component, type ReactNode, useState } from 'react';
 import { request, type State } from './api.ts';
 import { forgetUser, refreshState, useAppState, UserContext, useSubmit, useUser } from './data.tsx';
@@ -90,7 +92,7 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
     await onSignOut();
     void refreshState();
   });
-  const tabs = [['/servers', 'Servers'], ['/databases', 'Databases'], ['/backups', 'Backups'], ['/operations', 'Operations'], ...(isOwner ? [['/dns', 'DNS'], ['/users', 'Users']] : [])] as const;
+  const tabs = [['/servers', 'Servers'], ['/databases', 'Databases'], ['/backups', 'Backups'], ['/operations', 'Operations'], ['/alerts', 'Alerts'], ['/logs', 'Logs'], ...(isOwner ? [['/dns', 'DNS'], ['/users', 'Users']] : [])] as const;
   const section = path === '/' ? '/servers' : path;
   return (
     <UserContext value={user}>
@@ -138,6 +140,8 @@ function Route({ path, isOwner, hasRecoveryKey }: { path: string; isOwner: boole
   const database = /^\/databases\/([a-z][a-z0-9-]*)$/.exec(path)?.[1];
   if (database) return <DatabasePage name={database} />;
   if (path === '/backups') return <Backups />;
+  if (path === '/alerts') return <Alerts />;
+  if (path === '/logs') return <Logs />;
   const source = /^\/backups\/([\w-]+)$/.exec(path)?.[1];
   if (source) return <BackupPage id={source} />;
   const unsaved = /^\/set-up-backups\/([a-z][a-z0-9-]*)$/.exec(path)?.[1];

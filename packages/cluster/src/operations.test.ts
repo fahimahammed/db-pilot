@@ -99,11 +99,12 @@ const addRule = (clusterId: string, value: string, resolved = [value], domain = 
 test('the listed step keys are the real ones', async () => {
   const id = await create();
   clusters.addUser({ clusterId: id, username: 'app', database: 'shop', role: 'read' });
+  const member = clusters.members(id)[0]!.id;
   const node = new DatabaseNode(new ServerStore(db).get('s1'), deps);
   for (const type of Object.keys(PLANS) as OperationType[]) for (const lastBackup of [true, false]) {
     const steps = buildSteps(type, {
-      ...deps, operationId: 'x', cluster: clusters.get(id), node, secret: 'p', secrets: [],
-      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', previousCertificate: '', sourceId: id, lastBackup },
+      ...deps, operationId: 'x', cluster: clusters.get(id), open: () => node, secret: 'p', secrets: [],
+      params: { username: 'app', zone: 'z', to: 'a', from: 'b', file: 'c', sourceId: id, lastBackup, version: '8.0.40-17', ...(type === 'switchover' && { from: member }), leaving: member, survivor: member },
     });
     expect([type, steps.map((s) => s.key)]).toEqual([type, STEP_KEYS[type]]);
   }
@@ -338,11 +339,11 @@ describe('users', () => {
 
 test('a renewed certificate is used without a restart', async () => {
   const id = await create();
-  const old = clusters.node(id);
+  const old = clusters.members(id)[0]!;
   clock += 340 * 86_400_000;
-  const result = await start(id, 'certificate', { previousCertificate: old.certificate });
+  const result = await start(id, 'certificate', { previousCertificates: [old.certificate] });
   expect(result.status).toBe('succeeded');
-  const { certificate, certificateExpiresAt } = clusters.node(id);
+  const { certificate, certificateExpiresAt } = clusters.members(id)[0]!;
   expect(certificate).not.toBe(old.certificate);
   expect(certificateExpiresAt).toBeGreaterThan(old.certificateExpiresAt);
   expect(server.certificate.replace(/\s/g, '')).toBe(certificate.replace(/\s/g, ''));
@@ -354,7 +355,7 @@ describe('dns', () => {
     clusters.saveDns({ zone: 'example.com', zoneId: 'f'.repeat(32), tokenSealed: keys.seal('cf-token', secretContext.dns) });
     return id;
   };
-  const publish = (id: string) => start(id, 'dns', { zone: 'example.com', previousCertificate: clusters.node(id).certificate });
+  const publish = (id: string) => start(id, 'dns', { zone: 'example.com', previousCertificates: [clusters.members(id)[0]!.certificate] });
 
   test('publishes names, and removes only its own records with the database', async () => {
     const id = await setUp();
@@ -481,7 +482,7 @@ describe('delete', () => {
     const save = (zone: string) =>
       clusters.saveDns({ zone, zoneId: 'f'.repeat(32), tokenSealed: keys.seal('cf-token', secretContext.dns) });
     save('example.com');
-    await start(id, 'dns', { zone: 'example.com', previousCertificate: clusters.node(id).certificate });
+    await start(id, 'dns', { zone: 'example.com', previousCertificates: [clusters.members(id)[0]!.certificate] });
     save('other.com');
     expect((await start(id, 'delete')).error).toContain('another zone');
   });
@@ -523,7 +524,7 @@ describe('regular work', () => {
 
   test('measures, and says when it cannot', async () => {
     const id = await create();
-    expect(monitor.health(id)).toEqual({ metrics: null, problem: null });
+    expect(monitor.health(id)).toMatchObject({ metrics: null, problem: null, level: 'unknown' });
     await monitor.measureAll();
     expect(monitor.health(id)).toMatchObject({
       problem: null,
@@ -555,7 +556,7 @@ describe('regular work', () => {
 
   test('renews 30 days before the end, and not again and again', async () => {
     const id = await create();
-    const { certificate } = clusters.node(id);
+    const { certificate } = clusters.members(id)[0]!;
     clock += 334 * 86_400_000;
     monitor.renewCertificates();
     expect(operations.latest(id)?.type).toBe('create');
@@ -575,6 +576,6 @@ describe('regular work', () => {
     monitor.renewCertificates();
     await settled(operations.latest(id)?.id ?? '');
     expect(operations.latest(id)).toMatchObject({ status: 'succeeded', error: null });
-    expect(clusters.node(id).certificate).not.toBe(certificate);
+    expect(clusters.members(id)[0]!.certificate).not.toBe(certificate);
   });
 });

@@ -9,13 +9,14 @@ interface Details {
   host: string;
   port: string;
   username: string;
+  location: string;
   privateKey: string;
 }
 
 const FILE = 'block w-full text-sm file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-slate-400 file:px-4 file:font-medium';
 
 export function AddServer() {
-  const [details, setDetails] = useState<Details>({ name: '', host: '', port: '22', username: 'dbpilot', privateKey: '' });
+  const [details, setDetails] = useState<Details>({ name: '', host: '', port: '22', username: 'dbpilot', location: '', privateKey: '' });
   // It belongs to the address above. Going back removes it, so it is never used for another address.
   const [hostKey, setHostKey] = useState<string | null>(null);
   return (
@@ -57,6 +58,8 @@ function DetailsForm({ details, onChange, onScanned }: {
           hint="As the control server reaches it. Prefer the private address" />
         <Field label="SSH port" readOnly={busy} value={details.port} onValue={set('port')} type="number" min={1} max={65535} autoComplete="off" />
         <Field label="Login user" readOnly={busy} value={details.username} onValue={set('username')} autoComplete="off" />
+        <Field label="Place" readOnly={busy} value={details.location} onValue={set('location')} autoComplete="off" maxLength={60} required={false}
+          hint="Such as the provider and its zone, like hetzner fsn1-dc14. dbpilot warns when two servers of a database share a place." />
         <Labeled label="Private SSH key" hint="Sent to the controller and stored encrypted. It must have no passphrase.">
           {(ids) => (
             // Without spellCheck={false}, some browsers send the text to an online spelling service.

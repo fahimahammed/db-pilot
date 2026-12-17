@@ -19,15 +19,23 @@ interface FoundRecord extends WantedRecord {
 
 export const namesOf = (cluster: string, zone: string) => {
   const base = `${cluster}.db.${zone}`;
-  return { base, member: `n1.${base}`, primary: `primary.${base}`, srv: `_mongodb._tcp.${base}` };
+  return { base, member: (number: number) => `n${number}.${base}`, primary: `primary.${base}`, srv: `_mongodb._tcp.${base}` };
 };
 
-export function recordsFor(cluster: string, zone: string, publicAddress: string): WantedRecord[] {
+export interface NamedMember {
+  number: number;
+  publicAddress: string;
+  /** Applications start with the listed ones. MongoDB tells them about all others. */
+  isListed: boolean;
+}
+
+export function recordsFor(cluster: string, zone: string, members: readonly NamedMember[], primaryAddress: string): WantedRecord[] {
   const { base, member, primary, srv } = namesOf(cluster, zone);
   return [
-    { type: 'A', name: member, content: publicAddress },
-    { type: 'A', name: primary, content: publicAddress },
-    { type: 'SRV', name: srv, data: { priority: 0, weight: 0, port: 27017, target: member } },
+    ...members.map((m): WantedRecord => ({ type: 'A', name: member(m.number), content: m.publicAddress })),
+    { type: 'A', name: primary, content: primaryAddress },
+    ...members.filter((m) => m.isListed).map((m): WantedRecord =>
+      ({ type: 'SRV', name: srv, data: { priority: 0, weight: 0, port: 27017, target: member(m.number) } })),
     { type: 'TXT', name: base, content: `"replicaSet=${cluster}&authSource=admin"` },
   ];
 }
@@ -39,6 +47,10 @@ const isSame = (found: FoundRecord, wanted: WantedRecord): boolean =>
     ? found.data?.target === wanted.data.target && found.data.port === wanted.data.port &&
       found.data.priority === wanted.data.priority && found.data.weight === wanted.data.weight
     : unquoted(found.content) === unquoted(wanted.content));
+
+/** Cloudflare refuses `proxied` for records that can never be proxied. */
+const recordBody = (w: WantedRecord, mark: string) =>
+  ({ ...w, ttl: TTL_SECONDS, comment: mark, ...(w.type === 'A' && { proxied: false }) });
 
 /** Cloudflare DNS. It changes only records that carry the mark of the cluster. */
 export class Cloudflare {
@@ -59,15 +71,13 @@ export class Cloudflare {
     return zone.id;
   }
 
-  /** Whether the records are exactly as wanted. */
+  /** Whether the marked records are exactly the wanted ones. */
   async isPublished(zoneId: string, wanted: readonly WantedRecord[], mark: string): Promise<boolean> {
-    const found = await this.#records(zoneId);
-    return wanted.every((w) => {
-      const same = found.filter((f) => f.name === w.name && f.type === w.type);
-      return same.length === 1 && same[0]?.comment === mark && isSame(same[0], w);
-    });
+    const own = (await this.#records(zoneId)).filter((f) => f.comment === mark);
+    return own.length === wanted.length && wanted.every((w) => own.some((f) => f.name === w.name && isSame(f, w)));
   }
 
+  /** Makes the marked records exactly the wanted ones. New ones are there before old ones go. */
   async publish(zoneId: string, wanted: readonly WantedRecord[], mark: string): Promise<void> {
     const found = await this.#records(zoneId);
     for (const w of wanted) {
@@ -76,15 +86,25 @@ export class Cloudflare {
         throw new Error(`${w.name} already has a ${foreign.type} record that this database did not create. Remove it or use another name`);
       }
     }
-    for (const w of wanted) {
-      const [own, ...extra] = found.filter((f) => f.name === w.name && f.type === w.type);
-      const body = { ...w, ttl: TTL_SECONDS, proxied: false, comment: mark };
-      // Cloudflare refuses `proxied` for records that can never be proxied.
-      if (w.type !== 'A') delete (body as { proxied?: boolean }).proxied;
-      if (!own) await this.#call('POST', `/zones/${zoneId}/dns_records`, body);
-      else if (!isSame(own, w)) await this.#call('PUT', `/zones/${zoneId}/dns_records/${own.id}`, body);
-      for (const e of extra) await this.#call('DELETE', `/zones/${zoneId}/dns_records/${e.id}`);
+    const old = found.filter((f) => f.comment === mark);
+    const take = (fits: (f: FoundRecord) => boolean) => {
+      const at = old.findIndex(fits);
+      return at < 0 ? undefined : old.splice(at, 1)[0];
+    };
+    const missing = wanted.filter((w) => !take((f) => f.name === w.name && isSame(f, w)));
+    for (const w of missing) {
+      const own = take((f) => f.name === w.name && f.type === w.type);
+      if (own) await this.#call('PUT', `/zones/${zoneId}/dns_records/${own.id}`, recordBody(w, mark));
+      else await this.#call('POST', `/zones/${zoneId}/dns_records`, recordBody(w, mark));
     }
+    for (const o of old) await this.#call('DELETE', `/zones/${zoneId}/dns_records/${o.id}`);
+  }
+
+  /** Only changes a record that this database already has. */
+  async pointTo(zoneId: string, name: string, address: string, mark: string): Promise<void> {
+    const own = (await this.#records(zoneId)).find((f) => f.name === name && f.type === 'A' && f.comment === mark);
+    const wanted: WantedRecord = { type: 'A', name, content: address };
+    if (own && !isSame(own, wanted)) await this.#call('PUT', `/zones/${zoneId}/dns_records/${own.id}`, recordBody(wanted, mark));
   }
 
   async ownRecords(zoneId: string, mark: string): Promise<string[]> {

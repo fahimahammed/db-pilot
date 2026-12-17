@@ -1,0 +1,12 @@
+[Unit]
+Description=Updates dbpilot to a signed release, and goes back if it does not start
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/opt/dbpilot/current/node/bin/node /opt/dbpilot/current/apps/cli/src/updater.ts --request /var/lib/dbpilot/update/request.json
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import BetterSqlite3 from 'better-sqlite3';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { ClusterStore } from './cluster-store.ts';
 import { assertNoLiveLease, openDatabase } from './database.ts';
 import { MIGRATIONS } from './migrations.ts';
 import { ServerStore } from './server-store.ts';
@@ -78,8 +79,25 @@ test('upgrading a version 1 database keeps its servers', () => {
   old.close();
   expect(new ServerStore(openDatabase(dir)).list()).toEqual([{
     id: '1', name: 'db1', host: '10.0.0.5', port: 22, username: 'dbpilot',
-    keyPath: '/keys/lab', keySealed: null, hostKey: 'SHA256:abc',
+    keyPath: '/keys/lab', keySealed: null, hostKey: 'SHA256:abc', location: '',
   }]);
+});
+
+test('upgrading from one server for each database keeps it as member 1', () => {
+  mkdirSync(dir, { mode: 0o700 });
+  const old = new BetterSqlite3(join(dir, 'dbpilot.db'));
+  for (const migration of MIGRATIONS.slice(0, 4)) old.exec(migration);
+  old.pragma('user_version = 4');
+  for (const [id, status] of [['a', 'ready'], ['b', 'creating']]) {
+    old.exec(`INSERT INTO servers VALUES ('s${id}','db${id}','h',22,'u','/k',NULL,'x','now');
+      INSERT INTO clusters VALUES ('${id}','${id}','${status}','8',100,NULL,'ca',x'00',x'00','now');
+      INSERT INTO nodes VALUES ('n${id}','${id}','s${id}','10.0.0.5','10.0.0.5',NULL,'c',x'00',5)`);
+  }
+  old.close();
+  const clusters = new ClusterStore(openDatabase(dir));
+  expect(clusters.members('a')).toMatchObject([{ id: 'na', number: 1, state: 'member' }]);
+  // Its creation goes on and must still find work to do.
+  expect(clusters.members('b')).toMatchObject([{ number: 1, state: 'joining' }]);
 });
 
 test('audit records cannot be changed or deleted', () => {

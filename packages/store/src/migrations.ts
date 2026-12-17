@@ -134,4 +134,42 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX restores_by_source ON restores (source_id);
   `,
+  `
+  -- Where the server stands, in the words of a person. Members in one place can fail together.
+  ALTER TABLE servers ADD COLUMN location TEXT NOT NULL DEFAULT '';
+  -- A number is also the name (n2) and the id in the replica set. It is never used again.
+  ALTER TABLE nodes ADD COLUMN number INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE nodes ADD COLUMN state TEXT NOT NULL DEFAULT 'member' CHECK (state IN ('joining', 'member', 'removed'));
+  UPDATE nodes SET state = 'joining' WHERE cluster_id IN (SELECT id FROM clusters WHERE status = 'creating');
+  CREATE UNIQUE INDEX one_node_number ON nodes (cluster_id, number);
+  CREATE TABLE elections (
+    cluster_id TEXT NOT NULL REFERENCES clusters (id), term INTEGER NOT NULL, primary_name TEXT NOT NULL,
+    at INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (cluster_id, term)
+  ) STRICT;
+  `,
+  `
+  -- One row each. Secrets are sealed by the key ring.
+  CREATE TABLE mail_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1), host TEXT NOT NULL, port INTEGER NOT NULL,
+    security TEXT NOT NULL CHECK (security IN ('tls', 'starttls')), username TEXT NOT NULL, password_sealed BLOB,
+    sender TEXT NOT NULL, recipients TEXT NOT NULL, last_error TEXT
+  ) STRICT;
+  CREATE TABLE heartbeat_settings (id INTEGER PRIMARY KEY CHECK (id = 1), url_sealed BLOB NOT NULL, host TEXT NOT NULL) STRICT;
+  -- A problem stays open while it is seen. An event is closed when it is saved. Emails are sent from here.
+  CREATE TABLE alerts (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL, cluster_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('problem', 'event')),
+    text TEXT NOT NULL, opened_at INTEGER NOT NULL, closed_at INTEGER, sent_at INTEGER, closed_sent_at INTEGER
+  ) STRICT;
+  CREATE UNIQUE INDEX one_open_alert ON alerts (key) WHERE closed_at IS NULL;
+  CREATE UNIQUE INDEX one_event ON alerts (key) WHERE kind = 'event';
+  CREATE TABLE maintenance (
+    cluster_id TEXT PRIMARY KEY REFERENCES clusters (id), weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+    hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23), auto INTEGER NOT NULL, allow_downtime INTEGER NOT NULL,
+    not_before INTEGER, last_run_at INTEGER
+  ) STRICT;
+  CREATE TABLE operation_events (
+    operation_id TEXT NOT NULL REFERENCES operations (id) ON DELETE CASCADE, at INTEGER NOT NULL, message TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX events_by_operation ON operation_events (operation_id);
+  `,
 ];

@@ -71,7 +71,31 @@ export function OperationPage({ id }: { id: string }) {
       <NotUpToDate error={error} at={dataUpdatedAt} />
       {isPending && <Loading />}
       {data && <Details operation={data} />}
+      {data && <EventLog id={id} poll={pollMs(data)} />}
     </Page>
+  );
+}
+
+const utc = (ms: number): string => `${new Date(ms).toISOString().slice(11, 19)} UTC`;
+
+/** FR-41: follow a running operation live. */
+function EventLog({ id, poll }: { id: string; poll: number | false }) {
+  const { data } = useRead<{ events: { at: number; message: string }[] }>(`/api/operations/${encodeURIComponent(id)}/events`, () => poll);
+  if (!data || data.events.length === 0) return null;
+  return (
+    <Card>
+      <h2 className="font-semibold">Log</h2>
+      <table className="w-full font-mono text-xs">
+        <tbody>
+          {data.events.map((e, i) => (
+            <tr key={i} className="align-top">
+              <td className="pr-3 whitespace-nowrap">{utc(e.at)}</td>
+              <td className="break-all">{e.message}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
   );
 }
 

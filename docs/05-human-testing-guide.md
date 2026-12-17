@@ -5,7 +5,7 @@ How a person tests dbpilot by hand on real VPS servers. No Docker and no coding 
 | Part | What it tests | Servers | Status |
 |---|---|---|---|
 | **A** | Percona Server, Percona Backup and R2, without dbpilot | 1 | Usable today. Commands follow Percona's documentation, but **we have not run them yet** |
-| **B** | dbpilot, phase by phase | 1, 2, 3 or 4 | B0 and B1 usable today, the rest is *target*. Each test opens when its phase is built. Server counts are database servers, **plus one control VPS** |
+| **B** | dbpilot, phase by phase | 1, 2, 3 or 4 | B0 to B4 are built. None passed on real servers yet. Server counts are database servers, **plus one control VPS** |
 
 **Rules**
 
@@ -313,20 +313,30 @@ Run a small app that writes a numbered document every 100 ms with `w: "majority"
 | 3.5 | **Turn the controller off**, then repeat 3.2 | Failover still works |
 | 3.6 | Power off two servers | Writes stop. dbpilot explains why and does not force anything |
 | 3.7 | Grow a 1-node cluster to 3 while the app writes | No confirmed write is lost |
-| 3.8 | Replace a destroyed server with a new one | Cluster returns to 3 healthy nodes |
+| 3.8 | Replace a destroyed server with a new one, with **The server is destroyed** ticked | Cluster returns to 3 healthy nodes. The console lists the change of the primary |
+| 3.9 | **Switch the primary** while the app writes, then repeat 3.6 and follow runbook R2 to the end with **Go on with … only** | Switch: one short pause, no lost confirmed write. Recovery: refused while a second server answers, then a working database on the last server, with the others locked out by its firewall |
 
-With only **2 VPS**, test adding a member and confirm that dbpilot never calls the cluster highly available.
+With only **2 VPS**, grow a one-server database by one, and confirm that the console says "Two servers, not highly available" and never calls it highly available. Stop the second server: writes go on. Stop the first one instead: writes stop.
+
+For the 100 forced failovers of the Phase 3 gate, repeat 3.2 in a loop and keep every app log. A single missing confirmed number fails the gate.
 
 ### B4. Phase 4: production readiness
 
 | # | Do this | Expect |
 |---|---|---|
-| 4.1 | Run a rolling update while the app writes | One short pause and no lost confirmed write |
-| 4.2 | Make the second node fail its update | Update stops, and the remaining nodes stay on the old version |
-| 4.3 | Fill a test disk to 80% | Email arrives, followed by a recovery email after cleanup |
-| 4.4 | Turn off the control VPS | The external heartbeat service alerts you |
-| 4.5 | Install a broken dbpilot update | Returns to the previous version |
-| 4.6 | Ask someone new to follow the setup guide alone | They connect an app without help |
+Built, not yet tried on real servers. Use a fresh Ubuntu 24.04 control VPS, a domain that points to it, and a real SMTP account.
+
+| # | Do this | Expect |
+|---|---|---|
+| 4.0 | On the fresh control VPS: download a release and run `sudo sh install.sh --domain <yours>`. Then change one byte of the tarball and run it on a second fresh VPS | The first prints a setup code and `https://<yours>/` works with a real certificate. The second stops with "does not match the signed release" and installs nothing |
+| 4.1 | Run a patch update under **Updates** on the database page while the app writes | Secondaries first, the primary last. One short pause and no lost confirmed write |
+| 4.2 | Stop `mongod` on the second node while its update runs (`sudo systemctl stop mongod` at the right moment) | The update stops at that node. The others keep their version |
+| 4.3 | Fill a test disk to 80% with `fallocate -l <size> /var/lib/mongodb/fill` | One email within 3 minutes. After `rm`, a "solved" email |
+| 4.4 | Turn off the control VPS | The outside heartbeat service alerts you within its grace time |
+| 4.5 | Set a weekly window one hour ahead, with no backup in the last 26 hours | The window skips and an email says why |
+| 4.6 | On **Logs**, search the MongoDB log for `Election` after test 3.2 | The election lines appear. No password appears anywhere |
+| 4.7 | Release a test version whose program does not start, and update to it | After about 90 seconds, the old version runs again on the old database. The console says why |
+| 4.8 | Ask someone new to follow the setup guide alone | They connect an app without help |
 
 ---
 

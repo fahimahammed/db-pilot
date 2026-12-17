@@ -1,6 +1,7 @@
+import type { SendMail } from './mail.ts';
 import { randomUUID } from 'node:crypto';
 import { ClusterBusyError, ConflictError, type OperationStatus, redact, runOperation, safeText } from '@dbpilot/core';
-import { AuditStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, ServerStore, SqliteOperationStore } from '@dbpilot/store';
+import { AuditStore, type ClusterRecord, ClusterStore, type Database, type KeyRing, type NodeRecord, ServerStore, SqliteOperationStore } from '@dbpilot/store';
 import { DatabaseNode, type NodeDeps } from './node.ts';
 import { buildSteps, type OperationType } from './operations.ts';
 import { secretContext, type StepContext } from './tools.ts';
@@ -15,6 +16,8 @@ export interface ClusterDeps extends NodeDeps {
   resolve(domain: string): Promise<string[]>;
   log(message: string, error?: unknown): void;
   wait?: (ms: number) => Promise<unknown>;
+  /** Tests replace the SMTP client. */
+  sendMail?: SendMail;
 }
 
 const LOOK_MS = 5_000;
@@ -46,14 +49,23 @@ export function planOperation(
   return id;
 }
 
-const BUILD = [
-  'check-server', 'install-helper', 'prepare-system', 'install-mongodb', 'set-firewall', 'configure-mongodb',
-  'start-replica-set', 'create-accounts', 'verify',
+const PREPARE = ['check-server', 'install-helper', 'prepare-system', 'install-mongodb'];
+const BUILD = [...PREPARE, 'set-firewall', 'configure-mongodb', 'start-replica-set', 'create-accounts'];
+const JOIN = ['check-network', 'join-without-vote', 'copy-data', 'give-votes'];
+const ADD = [
+  'check-members', ...PREPARE, 'open-firewall', 'configure-mongodb', 'publish-names', ...JOIN, 'install-backup-agent', 'connect-storage',
 ];
+const LEAVE = ['check-removal', 'move-primary', 'remove-from-set', 'stop-old-server', 'forget-old-server', 'set-firewall', 'update-names'];
 
 /** Steps have fixed keys, so they can be listed without a server. A test compares them with the plans. */
 export const STEP_KEYS: Record<OperationType, string[]> = {
-  create: [...BUILD, 'limit-root-access', 'finish'],
+  create: [...BUILD, 'verify', 'limit-root-access', 'finish'],
+  'create-set': [...BUILD, ...JOIN, 'verify', 'limit-root-access', 'finish'],
+  grow: [...ADD, 'publish-dns', 'verify', 'limit-root-access', 'finish'],
+  'replace-member': [...ADD, ...LEAVE, 'publish-dns', 'verify', 'limit-root-access', 'finish'],
+  'remove-member': ['check-removal', 'give-votes', ...LEAVE.slice(1), 'publish-dns', 'verify', 'finish'],
+  switchover: ['check-members', 'step-down', 'verify'],
+  recover: ['check-others-are-gone', 'lock-others-out', 'force-one-member', 'forget-others', 'update-names', 'publish-dns', 'verify', 'finish'],
   'backup-setup': [
     'protect-storage', 'install-helper', 'install-backup-agent', 'create-backup-account', 'connect-storage',
     'first-backup', 'check-backup', 'limit-root-access', 'finish',
@@ -61,12 +73,13 @@ export const STEP_KEYS: Record<OperationType, string[]> = {
   'backup-settings': ['protect-storage'],
   backup: ['run-backup', 'check-backup', 'keep-backup'],
   restore: [
-    'check-source', ...BUILD, 'install-backup-agent', 'create-backup-account', 'connect-storage', 'restore-data',
+    'check-source', ...BUILD, 'verify', 'install-backup-agent', 'create-backup-account', 'connect-storage', 'restore-data',
     'own-passwords', 'check-data', 'limit-root-access', 'finish',
   ],
   access: ['set-firewall', 'finish'],
   'firewall-test': ['lock-out-and-return'],
   connections: ['configure-mongodb'],
+  update: ['check-members', 'install-helper', 'update-mongodb', 'verify', 'finish'],
   certificate: ['issue-certificate', 'install-certificate', 'use-certificate', 'finish'],
   dns: ['issue-certificate', 'install-certificate', 'use-certificate', 'publish-dns', 'rename-member', 'finish'],
   'save-user': ['save-user', 'finish'],
@@ -80,7 +93,7 @@ export const STEP_KEYS: Record<OperationType, string[]> = {
 export class Worker {
   readonly #deps: ClusterDeps;
   readonly #store: SqliteOperationStore;
-  readonly #running = new Map<string, { node: DatabaseNode; done: Promise<void> }>();
+  readonly #running = new Map<string, { nodes: Map<string, DatabaseNode>; done: Promise<void> }>();
   readonly #asked = new Set<string>();
   readonly #triedAt = new Map<string, number>();
   #timer: NodeJS.Timeout | undefined;
@@ -159,22 +172,29 @@ export class Worker {
   }
 
   #begin(id: string, clusterId: string): void {
-    const clusters = new ClusterStore(this.#deps.db);
-    const cluster = clusters.get(clusterId);
-    const node = new DatabaseNode(new ServerStore(this.#deps.db).get(clusters.node(clusterId).serverId), this.#deps);
-    const done = this.#run(id, cluster, node)
+    const cluster = new ClusterStore(this.#deps.db).get(clusterId);
+    const nodes = new Map<string, DatabaseNode>();
+    const done = this.#run(id, cluster, nodes)
       .catch((error: unknown) => this.#deps.log(`Operation ${id} stopped unexpectedly`, error))
       .finally(() => {
-        node.close();
+        for (const node of nodes.values()) node.close();
         this.#running.delete(clusterId);
         this.#triedAt.set(id, this.#deps.now());
         this.wake();
         if (!this.#stopped) this.onFinished();
       });
-    this.#running.set(clusterId, { node, done });
+    this.#running.set(clusterId, { nodes, done });
   }
 
-  async #run(id: string, cluster: ClusterRecord, node: DatabaseNode): Promise<void> {
+  async #run(id: string, cluster: ClusterRecord, nodes: Map<string, DatabaseNode>): Promise<void> {
+    const servers = new ServerStore(this.#deps.db);
+    const openNode = (record: NodeRecord): DatabaseNode => {
+      const known = nodes.get(record.id) ?? new DatabaseNode(servers.get(record.serverId), this.#deps);
+      nodes.set(record.id, known);
+      // A step that is still on its way while dbpilot stops must not open a new connection.
+      if (this.#stopped) known.close();
+      return known;
+    };
     const operation = this.#store.get(id);
     const secrets: string[] = [];
     let status: OperationStatus;
@@ -183,7 +203,7 @@ export class Worker {
       const secret = secretSealed && this.#deps.keys.unseal(secretSealed, secretContext.operation(id));
       const { db, keys, now, fetch, importsDir, wait } = this.#deps;
       const context: StepContext = {
-        db, keys, now, fetch, importsDir, operationId: id, cluster, node, params, secret, secrets, ...(wait && { wait }),
+        db, keys, now, fetch, importsDir, operationId: id, cluster, open: openNode, params, secret, secrets, ...(wait && { wait }),
       };
       status = await runOperation(new CleanStore(this.#store), id, buildSteps(operation.type, context), secrets);
     } catch (error) {
@@ -205,7 +225,7 @@ export class Worker {
   async stop(): Promise<void> {
     this.#stopped = true;
     clearInterval(this.#timer);
-    for (const { node } of this.#running.values()) node.close();
+    for (const { nodes } of this.#running.values()) for (const node of nodes.values()) node.close();
     await Promise.all([...this.#running.values()].map((r) => r.done));
   }
 }

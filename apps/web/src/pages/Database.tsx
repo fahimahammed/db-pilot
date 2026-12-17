@@ -7,6 +7,8 @@ import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, FocusNote, 
 import { bytes, duration } from '../units.ts';
 import { BackupCard } from './Backups.tsx';
 import { DatabaseBadge, operationPath } from './Databases.tsx';
+import { Updates } from './Updates.tsx';
+import { levelText, Members, Recover } from './Members.tsx';
 
 const apiPath = (name: string): string => `/api/clusters/${encodeURIComponent(name)}`;
 
@@ -22,12 +24,15 @@ export function DatabasePage({ name }: { name: string }) {
       {data && (
         <>
           <Situation database={data} />
+          {ready && <Recover database={data} />}
+          {ready && <Members database={data} canChange={canChange} />}
           {ready && <Health metrics={data.metrics} />}
           {ready && <BackupCard database={data} />}
           {ready && <Connect database={data} />}
           {ready && <Users database={data} canChange={canChange} />}
           {ready && <AccessRules database={data} canChange={canChange} />}
           {canChange && <Settings database={data} />}
+          {canChange && <Updates database={data} />}
           {canChange && <Import name={name} />}
           {role === 'owner' && <Delete key={String(data.backups?.state)} name={name} canBackUp={data.backups?.state === 'ready'} />}
         </>
@@ -37,12 +42,12 @@ export function DatabasePage({ name }: { name: string }) {
 }
 
 function Situation({ database }: { database: Database }) {
-  const { operationId, latestOperation, status, problem, server, version } = database;
+  const { operationId, latestOperation, status, problem, servers, version, level } = database;
   const stopped = latestOperation?.status === 'failed' ? latestOperation : null;
   const open = (id: string, text: string) => <Link to={operationPath(id)} className="font-medium underline">{text}</Link>;
   return (
     <div className="space-y-3">
-      <p className="text-sm">{`MongoDB ${version} on ${server}. One server, not highly available: when it stops, the database stops.`}</p>
+      <p className="text-sm">{`MongoDB ${version} on ${servers.join(', ')}.${status === 'ready' ? '' : ` ${levelText({ level, servers })}`}`}</p>
       <div role="status" className="space-y-3 empty:hidden">
         {operationId && <Note tone="plain">A change is not finished yet. Others have to wait. {open(operationId, 'See its steps')}</Note>}
         {stopped && (
@@ -87,6 +92,7 @@ function Health({ metrics: m }: { metrics: Metrics | null }) {
   return (
     <Card>
       <h2 className="text-lg font-semibold">Now</h2>
+      <p className="text-sm">Of the primary. The list of servers shows the others.</p>
       {used !== null && used >= CONNECTION_WARNING && (
         <Note tone="warn">{`${percent(used)} of the connections are in use. New ones are refused at 100%. Use a smaller maxPoolSize, or allow more connections.`}</Note>
       )}
@@ -103,12 +109,13 @@ function Health({ metrics: m }: { metrics: Metrics | null }) {
   );
 }
 
-function Connect({ database: { name, connectionString } }: { database: Database }) {
+function Connect({ database: { name, connectionString, connectionNote } }: { database: Database }) {
   return (
     <Card>
       <h2 className="text-lg font-semibold">Connect</h2>
       <p>Applications need three things: this address, a database user, and the CA file of this database.</p>
       <p data-testid="connection-string" className="rounded-lg bg-slate-100 p-4 font-mono text-sm break-all dark:bg-slate-800">{connectionString}</p>
+      {connectionNote && <Note tone="warn">{connectionNote}</Note>}
       <CopyButton text={connectionString} />
       <p><a href={`${apiPath(name)}/ca.pem`} download className={SECONDARY}>Download CA file</a></p>
       <p className="text-sm">Give the file to the driver with the option <code>tlsCAFile</code>. Never turn certificate checks off.</p>
@@ -343,7 +350,7 @@ function Settings({ database }: { database: Database }) {
       <h2 className="text-lg font-semibold">Settings</h2>
       <form className="space-y-3" onSubmit={submit}>
         <Field label="Most connections at once" type="number" min={50} max={64000} value={connections} onValue={setConnections}
-          hint="MongoDB restarts to use a new number. The database is away for some seconds." />
+          hint="MongoDB restarts to use a new number, one server after the other. With one server, the database is away for some seconds." />
         <ErrorNote>{error}</ErrorNote>
         <Button type="submit" secondary busy={busy}>Change connections</Button>
       </form>

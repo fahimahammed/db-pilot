@@ -1,3 +1,4 @@
+import { ControllerUpdate } from './ControllerUpdate.tsx';
 import type { Role } from '@dbpilot/core';
 import { useRef, useState } from 'react';
 import { request, type User } from '../api.ts';
@@ -41,6 +42,7 @@ export function Access({ hasRecoveryKey }: { hasRecoveryKey: boolean }) {
       )}
       <InviteUser />
       <RecoveryKey exists={hasRecoveryKey} />
+      <ControllerUpdate />
     </Page>
   );
 }

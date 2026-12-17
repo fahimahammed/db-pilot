@@ -85,6 +85,8 @@ Detailed plan: [Phase 2 build plan](./plans/2026-12-16-phase-2-backup-and-recove
 | **3A** | Three-node creation, growth from one to three, placement checks | FR-10, FR-11, FR-14, FR-22 (private network) | New members catch up before they can vote |
 | **3B** | Failover tracking, switchover, member replacement, guided recovery | FR-13, FR-16, FR-17 | 100 forced failovers pass |
 
+Detailed plan: [Phase 3 build plan](./plans/2026-12-16-phase-3-high-availability.md). Built and tested against simulated servers only. The gate needs real servers.
+
 **Gate:** 100 forced failovers with no loss of majority-acknowledged writes, with the controller switched off.
 
 ## Phase 4: Production release
@@ -95,6 +97,8 @@ Detailed plan: [Phase 2 build plan](./plans/2026-12-16-phase-2-backup-and-recove
 | Rolling updates in a weekly window | FR-70 |
 | One-command install, self-update and rollback | FR-01, FR-72 |
 | Signed releases, load tests, outside security review | SEC-9, SEC-10, NFR-1 to NFR-8 |
+
+Detailed plan: [Phase 4 build plan](./plans/2026-12-17-phase-4-production-release.md). Logs, alerts, heartbeat, patch updates, signed releases, the installer and self-update are built and tested against simulated servers and a fake root folder only. Load tests and the outside security review are not done.
 
 **Gate:** all P0 items pass, no critical security findings are open, and a 30-day trial runs cleanly.
 
