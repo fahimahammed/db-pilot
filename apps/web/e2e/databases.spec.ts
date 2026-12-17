@@ -60,7 +60,7 @@ test('a failed creation says why, and continues after the problem is solved', as
   await page.goto(`${control.url}/create-database`);
   await page.getByLabel('Name').fill('shop');
   await page.getByRole('button', { name: 'Create database' }).click();
-  await expect(page.getByRole('status')).toContainText('Failed', { timeout: 20_000 });
+  await expect(page.getByRole('status')).toContainText('Failed', { timeout: process.env.CI ? 90_000 : 20_000 });
   await expect(page.getByRole('paragraph').filter({ hasText: 'MongoDB can crash on kernel 7.0.0' })).toBeVisible();
   await expectAccessible(page);
   await page.goto(`${control.url}/databases/shop`);

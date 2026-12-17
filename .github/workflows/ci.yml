@@ -44,6 +44,7 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Browser tests
+        timeout-minutes: 15
         run: |
           pnpm browser:install
           PLAYWRIGHT_BROWSERS_PATH="$GITHUB_WORKSPACE/.browsers" pnpm exec playwright test
