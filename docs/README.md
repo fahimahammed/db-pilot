@@ -13,6 +13,7 @@
 | [6. Production deployment](./06-production-deployment.md) | Go live safely | Built. Not before tests 4.0 to 4.8 and the security review pass |
 | [7. Operations runbook](./07-operations-runbook.md) | What to do when something breaks | Yes, R1 to R11 |
 | [8. Testing on AWS EC2](./08-aws-ec2-testing.md) | Create the test servers on AWS | Yes |
+| [9. Releasing through GitHub](./09-github-release.md) | Sign, publish and roll out a new dbpilot version | Written. Not tried on GitHub yet |
 | [Phase 0A build plan](./plans/2026-12-16-phase-0a-foundation.md) | Task-by-task plan for the first code | Yes |
 | [Phase 0B build plan](./plans/2026-12-16-phase-0b-api-and-access.md) | Decisions and routes of the API | Yes |
 | [Phase 0C build plan](./plans/2026-12-16-phase-0c-web-console.md) | Decisions and tests of the web console | Yes |
