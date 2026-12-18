@@ -1,3 +1,10 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/logo-on-dark.svg">
+    <img src="./docs/brand/logo-on-light.svg" alt="dbpilot" height="56">
+  </picture>
+</p>
+
 # dbpilot
 
 Self-hosted MongoDB hosting and management. You run dbpilot on one **control server**. From its web console you create and manage MongoDB on your own servers: one node or a three-node replica set with automatic failover, TLS, firewall rules, users, backups with point-in-time restore, email alerts, and rolling updates.

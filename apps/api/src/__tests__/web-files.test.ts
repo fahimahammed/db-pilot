@@ -13,6 +13,10 @@ beforeEach(async () => {
   writeFileSync(join(dir, 'index.html'), '<title>dbpilot</title>');
   writeFileSync(join(dir, 'assets', 'index-a1b2.js'), 'let a;');
   writeFileSync(join(dir, 'assets', 'index-a1b2.css'), 'a{}');
+  mkdirSync(join(dir, 'brand'));
+  writeFileSync(join(dir, 'brand', 'favicon.svg'), '<svg/>');
+  writeFileSync(join(dir, 'brand', 'apple-touch-icon.png'), 'png');
+  writeFileSync(join(dir, 'brand', 'notes.txt'), 'not served');
   t = await testApp({ web: loadWebFiles(dir) });
 });
 afterEach(async () => {
@@ -39,7 +43,18 @@ test.each([
   expect(response.body).toBe(body);
 });
 
-test.each(['/api', '/api/nope', '/assets/nope.js', '/assets/nope', '/../package.json', '/index.html', '/%2e%2e%2fpackage.json'])(
+test.each([
+  ['/brand/favicon.svg', 'image/svg+xml', '<svg/>'],
+  ['/brand/apple-touch-icon.png', 'image/png', 'png'],
+])('the logo file %s is served, and checked again daily', async (url, type, body) => {
+  const response = await get(url);
+  expect(response.statusCode).toBe(200);
+  expect(response.headers['content-type']).toBe(type);
+  expect(response.headers['cache-control']).toBe('public, max-age=86400');
+  expect(response.body).toBe(body);
+});
+
+test.each(['/api', '/api/nope', '/assets/nope.js', '/assets/nope', '/brand/notes.txt', '/brand/nope.svg', '/brand', '/../package.json', '/index.html', '/%2e%2e%2fpackage.json'])(
   '%s is not found', async (url) => {
     const response = await get(url);
     expect(response.statusCode).toBe(404);

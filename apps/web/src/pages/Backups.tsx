@@ -40,7 +40,7 @@ export function Backups() {
       {data?.databases.map((database) => (
         <Card key={database.id}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold break-all">
+            <h2 className="text-lg font-medium break-all">
               <Link to={backupPath(database.id)} className="text-teal-800 underline dark:text-teal-300">{database.name}</Link>
             </h2>
             <SummaryBadge summary={database} />
@@ -98,7 +98,7 @@ const RangeList = ({ ranges }: { ranges: Range[] }) => (
 function Window({ data: { ranges, gaps, at, lastProof, isProtected, retentionDays } }: { data: BackupDetail }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">What can be restored</h2>
+      <h2 className="text-lg font-medium">What can be restored</h2>
       {at === null && <p>dbpilot has not read the storage yet.</p>}
       {at !== null && ranges.length === 0 && <p>No range of time can be restored now. A complete backup from the list may still work.</p>}
       {ranges.length > 0 && <><p>Every second between these times:</p><RangeList ranges={ranges} /></>}
@@ -126,7 +126,7 @@ function BackUpNow({ name }: { name: string }) {
   const { busy, error, submit } = useOperation('POST', clusterPath(name), () => ({ label, keep }));
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Back up now</h2>
+      <h2 className="text-lg font-medium">Back up now</h2>
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Label" value={label} onValue={setLabel} required={false} maxLength={100} autoComplete="off" hint="For example: before version 2.0" />
         <Check label="Keep it after the retention ends" checked={keep} onChecked={setKeep} />
@@ -150,7 +150,7 @@ const BACKUP_STATUS = { done: 'Complete', error: 'Failed', broken: 'Not usable' 
 function BackupList({ data: { name, backups }, canKeep }: { data: BackupDetail; canKeep: boolean }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Base backups</h2>
+      <h2 className="text-lg font-medium">Base backups</h2>
       {backups.length === 0 && <p>No backups were found in the storage.</p>}
       {backups.length > 0 && (
         <ul className="space-y-3">
@@ -207,7 +207,7 @@ function Restore({ data }: { data: BackupDetail }) {
   if (complete.length === 0) return null;
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Restore to a new database</h2>
+      <h2 className="text-lg font-medium">Restore to a new database</h2>
       <p>{`dbpilot builds a new database on a free server. ${data.name} is not changed, and it does not have to exist any more.`}</p>
       <ErrorNote>{fresh.readError}</ErrorNote>
       {fresh.isPending && <Loading />}
@@ -252,7 +252,7 @@ function Restores({ data: { restores } }: { data: BackupDetail }) {
   if (restores.length === 0) return null;
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Restores so far</h2>
+      <h2 className="text-lg font-medium">Restores so far</h2>
       <ul className="space-y-3">
         {restores.map(({ id, target, wanted, isDrill, startedAt, seconds, report }) => (
           <li key={id} className="space-y-1 border-t border-slate-200 pt-3 dark:border-slate-700">
@@ -281,7 +281,7 @@ function Settings({ data }: { data: BackupDetail }) {
   const { busy, error, submit } = useOperation('PATCH', clusterPath(data.name), () => ({ retentionDays: Number(days), startMinute: minuteOf(start) }));
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Settings</h2>
+      <h2 className="text-lg font-medium">Settings</h2>
       <p className="text-sm break-all">{`Bucket ${data.bucket} at ${data.endpoint}, folder ${data.prefix}`}</p>
       {data.state === 'ready' && (
         <form className="space-y-4" onSubmit={submit}>
@@ -379,7 +379,7 @@ export function BackupCard({ database: { id, name, backups } }: { database: Data
   const { role } = useUser();
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Backups</h2>
+      <h2 className="text-lg font-medium">Backups</h2>
       {!backups && (
         <>
           <Note tone="warn">This database has no backups. When its server is lost, the data is lost.</Note>
@@ -418,7 +418,7 @@ function Controller() {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">This controller</h2>
+      <h2 className="text-lg font-medium">This controller</h2>
       <p>
         dbpilot can save its own database every hour and after every change. A new control server can then take over with
         this copy and the recovery key.

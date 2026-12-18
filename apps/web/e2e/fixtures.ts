@@ -193,7 +193,8 @@ export async function createDatabase(page: Page, control: Control): Promise<void
 /** WCAG 2.2 AA checks that a program can do, in light and dark, and no sideways scrolling at 320 px. */
 export async function expectAccessible(page: Page): Promise<void> {
   for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+    // Without motion, colors are final at once: a color still fading would be measured half way.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const { violations } = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
       .analyze();

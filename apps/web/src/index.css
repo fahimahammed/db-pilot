@@ -1,9 +1,53 @@
 @import 'tailwindcss';
 
+/*
+ * Every page uses `slate` for surfaces, borders and text. These values turn it into a neutral
+ * graphite, so that nothing but the content carries color. The brand green is the one accent.
+ */
+@theme {
+  --color-slate-50: #fafafa;
+  --color-slate-100: #f4f4f5;
+  --color-slate-200: #e6e6e8;
+  --color-slate-300: #d4d4d7;
+  --color-slate-400: #a1a1a6;
+  --color-slate-500: #737378;
+  --color-slate-600: #525256;
+  --color-slate-700: #3a3a3e;
+  --color-slate-800: #232325;
+  --color-slate-900: #19191b;
+  --color-slate-950: #141415;
+  /* The brand green of the logo, from its lime to a green dark enough for white text. Used as `teal`. */
+  --color-teal-50: #f4fde8;
+  --color-teal-100: #e6fbcc;
+  --color-teal-200: #cdf59d;
+  --color-teal-300: #b4ef6b;
+  --color-teal-400: #9bf23b;
+  --color-teal-500: #6fcf1f;
+  --color-teal-600: #4f9e14;
+  --color-teal-700: #2f6b12;
+  --color-teal-800: #285a10;
+  --color-teal-900: #1e420d;
+  --color-teal-950: #11260a;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @layer base {
+  body {
+    /* Figures line up in columns: ports, sizes, times. */
+    font-variant-numeric: tabular-nums;
+  }
   :focus-visible {
     outline: 2px solid var(--color-teal-600);
     outline-offset: 2px;
+  }
+  /* People who ask for less motion get none: every change of color or surface is immediate. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0s !important;
+    }
   }
   /* Headings get focus when the page changes, so that screen readers read them. */
   h1:focus-visible,

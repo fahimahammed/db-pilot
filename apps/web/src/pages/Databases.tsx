@@ -33,18 +33,23 @@ export function Databases() {
           <p>Add a server first. Then dbpilot installs MongoDB on it, with login, encryption and a closed firewall.</p>
         </Card>
       )}
-      {data?.clusters.map((database) => (
-        <Card key={database.id}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold break-all">
-              <Link to={databasePath(database.name)} className="text-teal-800 underline dark:text-teal-300">{database.name}</Link>
-            </h2>
-            <DatabaseBadge database={database} />
-          </div>
-          <p className="text-sm break-words">{`MongoDB ${database.version} on ${database.servers.join(', ')}. ${levelText(database)}`}</p>
-          {database.problem && <p className="text-sm break-words">{database.problem}</p>}
-        </Card>
-      ))}
+      {data && data.clusters.length > 0 && (
+        <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-white/8 dark:border-white/8 dark:bg-slate-900">
+          {data.clusters.map((database) => (
+            <li key={database.id} className="space-y-1 px-6 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+                <h2 className="text-lg font-medium break-all">
+                  <Link to={databasePath(database.name)} className="underline-offset-4 hover:underline">{database.name}</Link>
+                </h2>
+                <DatabaseBadge database={database} />
+              </div>
+              <p className="font-mono text-xs text-slate-600 dark:text-slate-400">{`MongoDB ${database.version} · ${database.servers.join(', ')}`}</p>
+              <p className="text-sm break-words text-slate-600 dark:text-slate-400">{levelText(database)}</p>
+              {database.problem && <p className="text-sm break-words text-red-800 dark:text-red-300">{database.problem}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
     </Page>
   );
 }

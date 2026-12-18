@@ -49,7 +49,7 @@ function DetailsForm({ details, onChange, onScanned }: {
   };
   return (
     <Card>
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Server details</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-medium">Server details</h2>
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Name" readOnly={busy} value={details.name} onValue={set('name')} autoComplete="off" maxLength={32}
           pattern="[a-z][a-z0-9\-]*" title="Start with a letter, then use a-z, 0-9 and -"
@@ -97,7 +97,7 @@ function Compare({ details, hostKey, onBack }: { details: Details; hostKey: stri
   });
   return (
     <Card>
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Compare the fingerprint</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-medium">Compare the fingerprint</h2>
       <p className="break-words">{`${details.name}, ${details.username}@${details.host}, port ${details.port}, answered with this fingerprint:`}</p>
       <p data-testid="fingerprint" className="rounded-lg bg-slate-100 p-4 font-mono break-all dark:bg-slate-800">{hostKey}</p>
       <p>

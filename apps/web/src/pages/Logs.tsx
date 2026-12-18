@@ -47,7 +47,7 @@ function ServerLogs() {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Server logs</h2>
+      <h2 className="text-lg font-medium">Server logs</h2>
       <p>dbpilot reads them from the server when you ask, and keeps no copy. A server that is gone has no logs to show.</p>
       <ErrorNote>{error?.message}</ErrorNote>
       {isPending && <Loading />}
@@ -101,7 +101,7 @@ function OperationHistory() {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Operation history</h2>
+      <h2 className="text-lg font-medium">Operation history</h2>
       <p>Every step of every operation, with its error. Kept on the control server.</p>
       <form className="space-y-4" onSubmit={search.submit}>
         <Field label="Search operations" value={contains} onValue={setContains} required={false} maxLength={100} autoComplete="off"

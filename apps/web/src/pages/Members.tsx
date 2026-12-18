@@ -102,7 +102,7 @@ export function Members({ database, canChange }: { database: Database; canChange
   const hasPrimary = members.some((m) => m.state === 'primary');
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Servers</h2>
+      <h2 className="text-lg font-medium">Servers</h2>
       <p>{levelText(database)}</p>
       <ul className="space-y-3">
         {members.map((member) => (
@@ -112,7 +112,7 @@ export function Members({ database, canChange }: { database: Database; canChange
       {canChange && members.length === 3 && hasPrimary && <Switchover name={name} />}
       {canChange && members.length < 3 && !members.some((m) => m.isJoining) && <Grow database={database} />}
       <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-        <h3 className="font-semibold">Changes of the primary</h3>
+        <h3 className="font-medium">Changes of the primary</h3>
         {elections.length === 0
           ? <p className="text-sm">None seen yet.</p>
           : (
@@ -196,7 +196,7 @@ function Switchover({ name }: { name: string }) {
   const { busy, error, submit } = useStart('POST', `${apiPath(name)}/switchover`, () => undefined);
   return (
     <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-      <h3 className="font-semibold">Switch the primary</h3>
+      <h3 className="font-medium">Switch the primary</h3>
       <p className="text-sm">
         Another server that has all data becomes primary, for example before work on this one. Nothing restarts. Writes pause for some seconds.
       </p>
@@ -216,7 +216,7 @@ function Grow({ database }: { database: Database }) {
   const result = database.members.length + chosen.length;
   return (
     <form className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={submit}>
-      <h3 className="font-semibold">Add servers</h3>
+      <h3 className="font-medium">Add servers</h3>
       <p className="text-sm">
         New servers copy all data while the database keeps working. They vote only when they have all of it.
         Use servers in other places, so one problem cannot stop two of them.
@@ -250,7 +250,7 @@ export function Recover({ database }: { database: Database }) {
   const backupEnd = database.backups?.to;
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Writes have stopped</h2>
+      <h2 className="text-lg font-medium">Writes have stopped</h2>
       <p>
         Most servers of this database do not answer, so MongoDB refuses writes. That protects the data. The best way back is to start
         one of the missing servers again: the database then repairs itself, and nothing is lost.

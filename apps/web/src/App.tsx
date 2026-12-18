@@ -15,7 +15,9 @@ import { Servers } from './pages/Servers.tsx';
 import { Setup, SignIn } from './pages/SignIn.tsx';
 import { Enroll, Verify } from './pages/TwoFactor.tsx';
 import { Link, usePath } from './router.tsx';
-import { Button, ErrorNote, Loading, Note, Page } from './ui.tsx';
+import { Button, ErrorNote, Loading, Logo, Note, Page, Wordmark } from './ui.tsx';
+
+const ROLE_NAME = { owner: 'Owner', operator: 'Operator', viewer: 'Viewer' } as const;
 
 export function App() {
   // Asked for here, so that it stays up to date while a secret is shown.
@@ -37,7 +39,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
     if (!this.state.broken) return this.props.children;
     return (
       <main className="mx-auto max-w-md space-y-4 px-4 py-12">
-        <h1 className="text-2xl font-semibold">dbpilot</h1>
+        <h1><Logo className="h-8" /></h1>
         <ErrorNote>This page stopped working. It may be older than the controller. Nothing on your servers was changed by this.</ErrorNote>
         <Button onClick={() => window.location.reload()}>Reload</Button>
       </main>
@@ -96,25 +98,27 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
   const section = path === '/' ? '/servers' : path;
   return (
     <UserContext value={user}>
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:bg-white focus:p-3 focus:text-slate-900">Skip to content</a>
-      <header className="border-b border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <span className="font-semibold text-teal-800 dark:text-teal-300">dbpilot</span>
-          <nav aria-label="Main" className="flex flex-wrap gap-x-4">
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-white focus:p-3 focus:text-slate-900">Skip to content</a>
+      <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+        <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-slate-200 bg-slate-100 px-4 py-3 lg:sticky lg:top-0 lg:h-screen lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-0 lg:border-r lg:border-b-0 lg:px-3 lg:py-4 dark:border-white/8 dark:bg-[#0f0f10]">
+          <div className="lg:flex lg:h-10 lg:items-center lg:px-3"><Wordmark online={!offline} /></div>
+          <nav aria-label="Main" className="flex flex-wrap gap-1 lg:mt-6 lg:flex-col lg:gap-0.5">
             {tabs.map(([to = '', label]) => (
               <Link key={to} to={to} aria-current={section.startsWith(to) ? 'page' : undefined}
-                className="py-2 text-sm font-medium aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8">
+                className="flex h-9 items-center rounded-lg px-3 text-sm font-medium text-slate-600 transition-colors duration-150 ease-out hover:bg-slate-200/70 hover:text-slate-900 aria-[current=page]:bg-white aria-[current=page]:text-slate-900 aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.06)] aria-[current=page]:ring-1 aria-[current=page]:ring-slate-200 dark:text-slate-400 dark:hover:bg-white/6 dark:hover:text-slate-100 dark:aria-[current=page]:bg-slate-800 dark:aria-[current=page]:text-slate-100 dark:aria-[current=page]:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] dark:aria-[current=page]:ring-white/8">
                 {label}
               </Link>
             ))}
           </nav>
-          <div className="flex flex-wrap items-center gap-3 text-sm sm:ml-auto">
-            <span className="break-all">{`${user.email} (${user.role})`}</span>
+          <div className="flex flex-wrap items-center gap-3 text-sm sm:ml-auto lg:mt-auto lg:ml-0 lg:block lg:space-y-3 lg:border-t lg:border-slate-200 lg:px-3 lg:pt-4 lg:dark:border-white/8">
+            <p className="min-w-0">
+              <span className="block break-all text-slate-900 dark:text-slate-100">{user.email}</span>
+              <span className="block text-slate-600 dark:text-slate-400">{ROLE_NAME[user.role]}</span>
+            </p>
             <Button secondary busy={busy} onClick={() => void signOut()}>Sign out</Button>
           </div>
-        </div>
-      </header>
-      <main id="content" tabIndex={-1} className="mx-auto max-w-4xl space-y-6 px-4 py-8 outline-none">
+        </header>
+        <main id="content" tabIndex={-1} className="w-full max-w-5xl space-y-6 px-4 py-8 outline-none sm:px-8 lg:py-10">
         <ErrorNote>{error}</ErrorNote>
         {offline && !path.startsWith('/operations') && <ErrorNote>{offline.message}</ErrorNote>}
         {hasRecoveryKey === false && (
@@ -124,7 +128,8 @@ function Console({ user, hasRecoveryKey, offline, onSignOut }: ConsoleProps) {
           </Note>
         )}
         <Route key={path} path={path} isOwner={isOwner} hasRecoveryKey={hasRecoveryKey ?? false} />
-      </main>
+        </main>
+      </div>
     </UserContext>
   );
 }
