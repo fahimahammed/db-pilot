@@ -56,7 +56,7 @@ else
       audit log (/var/lib/dbpilot)
     - the master key and the settings (/etc/dbpilot). A copy of the database
       can be read again only with your recovery key
-    - SSH keys kept as files in /var/lib/dbpilot/.ssh, such as dbpilot_lab
+    - SSH keys kept as files in /var/lib/dbpilot/.ssh, such as dbpilot_db
     - the database copies made before updates (/var/lib/dbpilot-update)
 
 WARNING

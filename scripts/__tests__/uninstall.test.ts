@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 
 const SCRIPT = join(import.meta.dirname, '..', 'uninstall.sh');
-const DATA = ['var/lib/dbpilot/dbpilot.db', 'var/lib/dbpilot/.ssh/dbpilot_lab', 'etc/dbpilot/keys/master.key', 'etc/dbpilot/env', 'var/lib/dbpilot-update/backups/copy.db'];
+const DATA = ['var/lib/dbpilot/dbpilot.db', 'var/lib/dbpilot/.ssh/dbpilot_db', 'etc/dbpilot/keys/master.key', 'etc/dbpilot/env', 'var/lib/dbpilot-update/backups/copy.db'];
 const PROGRAM = ['opt/dbpilot/current/VERSION', 'etc/systemd/system/dbpilot.service', 'etc/systemd/system/dbpilot-update.path',
   'etc/systemd/system/dbpilot-update.service', 'usr/local/bin/dbpilot', 'usr/local/sbin/dbpilot-update', 'usr/local/sbin/dbpilot-uninstall'];
 

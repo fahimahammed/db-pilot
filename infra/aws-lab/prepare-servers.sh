@@ -1,40 +1,40 @@
 #!/bin/sh
-# One key on the control server (/var/lib/dbpilot/.ssh/dbpilot_lab) opens the database servers
-# as user "dbpilot". Run it with: make servers   (needs .ssh_config from: make ssh-config)
+# Gives dbpilot on control the database key, then proves that control can log in to db1, db2 and
+# db3 as user "dbpilot" with full sudo. Run it with: make servers   (needs .ssh_config)
+#
+# The user dbpilot on the database servers was made at first boot by Pulumi (cloud-init), with
+# the public database key. This is README steps 4.1 and 4.3 for the lab.
 set -eu
-SSH="ssh -n -o BatchMode=yes -o ConnectTimeout=15 -F .ssh_config"
-KEYFILE=/var/lib/dbpilot/.ssh/dbpilot_lab
+DB_KEY="${1:?Give the private database key, such as ~/.ssh/dbpilot-db}"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=15 -F .ssh_config"
+KEYFILE=/var/lib/dbpilot/.ssh/dbpilot_db
+
+[ -f "$DB_KEY" ] && [ -f "$DB_KEY.pub" ] || { echo "$DB_KEY or $DB_KEY.pub is missing. Run: make key"; exit 1; }
 
 echo "==> 0. Is dbpilot installed on control?"
-if ! $SSH control 'id dbpilot >/dev/null 2>&1'; then
-  echo "dbpilot is not installed on control yet (there is no user dbpilot)."
-  echo "Install it first: ssh -F .ssh_config control, then README section 3 (the installer)."
-  echo "Or follow README steps 4.1 and 4.3 by hand. Then run: make servers"
+if ! $SSH -n control 'id dbpilot >/dev/null 2>&1'; then
+  echo "dbpilot is not installed on control yet (there is no user dbpilot). Run: make install"
   exit 1
 fi
 
-echo "==> 1. Key on control"
-$SSH control "sudo -u dbpilot mkdir -p -m 700 /var/lib/dbpilot/.ssh
-  sudo test -f $KEYFILE || sudo -u dbpilot ssh-keygen -q -t ed25519 -f $KEYFILE -C dbpilot-lab -N ''"
-PUB=$($SSH control "sudo cat $KEYFILE.pub")
-case "$PUB" in ssh-ed25519\ *) ;; *) echo "No public key found"; exit 1 ;; esac
+echo "==> 1. Database key to $KEYFILE on control (owner dbpilot, mode 600)"
+# The key travels on stdin, never in a command line, and is written by dbpilot with umask 077.
+$SSH control "sudo -u dbpilot sh -c 'umask 077 && mkdir -p /var/lib/dbpilot/.ssh && cat > $KEYFILE.new && mv -f $KEYFILE.new $KEYFILE'" < "$DB_KEY"
+WANT=$(cut -d' ' -f2 "$DB_KEY.pub")
+GOT=$($SSH -n control "sudo -u dbpilot ssh-keygen -y -f $KEYFILE" | cut -d' ' -f2)
+[ "$WANT" = "$GOT" ] || { echo "The key on control does not match $DB_KEY.pub"; exit 1; }
 
 for n in db1 db2 db3; do
-  echo "==> 2. User dbpilot on $n"
-  $SSH $n "
-    id dbpilot >/dev/null 2>&1 || sudo adduser --disabled-password --gecos '' dbpilot >/dev/null
-    sudo install -d -m 700 -o dbpilot -g dbpilot /home/dbpilot/.ssh
-    echo '$PUB' | sudo tee /home/dbpilot/.ssh/authorized_keys >/dev/null
-    sudo chown dbpilot:dbpilot /home/dbpilot/.ssh/authorized_keys
-    sudo chmod 600 /home/dbpilot/.ssh/authorized_keys
-    echo 'dbpilot ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/dbpilot-lab >/dev/null
-    sudo chmod 440 /etc/sudoers.d/dbpilot-lab && sudo visudo -cq"
+  echo "==> 2. $n: first boot finished, user dbpilot ready"
+  $SSH -n "$n" 'cloud-init status --wait >/dev/null || true
+    id dbpilot >/dev/null && sudo test -f /etc/sudoers.d/dbpilot-lab && sudo visudo -cq' \
+    || { echo "$n has no user dbpilot. Was it created by this lab's make up?"; exit 1; }
 done
 
-echo "==> 3. Test from control, with the control key"
+echo "==> 3. Log in from control, as dbpilot, with the database key"
 for n in db1 db2 db3; do
   IP=$(awk -v h="$n" '$1=="Host"{c=$2} c==h && $1=="HostName"{print $2}' .ssh_config)
   printf '%s (%s): ' "$n" "$IP"
-  $SSH control "sudo -u dbpilot ssh -i $KEYFILE -o BatchMode=yes -o StrictHostKeyChecking=accept-new dbpilot@$IP 'sudo -n true && echo READY'"
+  $SSH -n control "sudo -u dbpilot ssh -i $KEYFILE -o BatchMode=yes -o StrictHostKeyChecking=accept-new dbpilot@$IP 'sudo -n true && echo READY'"
 done
-echo "==> Done. In dbpilot use user dbpilot, key $KEYFILE, and the private IPs above."
+echo "==> Done. Next: make add-servers"
