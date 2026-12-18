@@ -7,7 +7,7 @@
  * When that does not answer with its version within 90 seconds, the old version and the copy come back.
  */
 import { execFile } from 'node:child_process';
-import { constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, closeSync, renameSync, rmSync, symlinkSync, writeFileSync, fstatSync, lstatSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lchownSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, closeSync, renameSync, rmSync, symlinkSync, writeFileSync, fstatSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { isNewerVersion, readSignedManifest, verifyRelease } from '@dbpilot/core';
@@ -111,14 +111,25 @@ const existsLink = (path: string) => {
   }
 };
 
+/**
+ * Creates `to` as a new file or link, never through one. The dbpilot user can write in the data folder,
+ * so it could put a link at `to` after any check: O_CREAT with O_EXCL then fails instead of following it.
+ */
+export function putBack(from: string, to: string): void {
+  const info = lstatSync(from);
+  if (info.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+  else copyFileSync(from, to, constants.COPYFILE_EXCL);
+  lchownSync(to, info.uid, info.gid);
+}
+
 /** Puts the copy back. Each file arrives under a new name and is renamed into place, so nothing is written through a link. */
-async function restoreDatabase(data: string, backup: string): Promise<void> {
+function restoreDatabase(data: string, backup: string): void {
   for (const name of DATABASE_FILES) {
     const target = join(data, name);
     if (existsLink(join(backup, name))) {
       const temporary = join(data, `.restore-${process.pid}-${name}`);
       rmSync(temporary, { force: true });
-      await copy(join(backup, name), temporary);
+      putBack(join(backup, name), temporary);
       renameSync(temporary, target);
     } else {
       rmSync(target, { force: true });
@@ -205,7 +216,7 @@ export async function runUpdate(deps: UpdaterDeps, version: string, by: string):
     }
     // Whatever went wrong after the stop, the old version and its database come back.
     await deps.systemctl('stop', 'dbpilot.service').catch(() => {});
-    await restoreDatabase(data, backup);
+    restoreDatabase(data, backup);
     pointAt(opt, from);
     await deps.systemctl('start', 'dbpilot.service');
     return result(`${why}. dbpilot ${from} runs again, with the database from before the update`);

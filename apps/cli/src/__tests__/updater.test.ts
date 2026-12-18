@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signRelease } from '@dbpilot/core';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { readRequest, runUpdate, type UpdaterDeps } from '../updater.ts';
+import { putBack, readRequest, runUpdate, type UpdaterDeps } from '../updater.ts';
 
 const keyPair = () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -159,6 +159,18 @@ describe('self-update', () => {
     await runUpdate(deps, '1.3.0', 'x');
     expect(readFileSync(outside, 'utf8')).toBe('not dbpilot');
     expect(readlinkSync(db())).toBe(outside);
+  });
+
+  test('putting the copy back fails, and writes nothing, when a link appears at the new name', () => {
+    // The dbpilot user can write in its data folder, so it can make this link after any check.
+    const outside = join(work, 'outside');
+    writeFileSync(outside, 'not dbpilot');
+    const copy = join(work, 'copy.db');
+    writeFileSync(copy, 'the data of 1.2.0');
+    const temporary = join(root, 'var/lib/dbpilot/.restore-1-dbpilot.db');
+    symlinkSync(outside, temporary);
+    expect(() => putBack(copy, temporary)).toThrow(/EEXIST/);
+    expect(readFileSync(outside, 'utf8')).toBe('not dbpilot');
   });
 
   test('two updates do not run at the same time', async () => {

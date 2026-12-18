@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
@@ -86,6 +86,8 @@ test.skipIf(!openssl)('installs a verified release, starts it and prints the set
   expect(calls()).toContain('apt-get install -y -q caddy ca-certificates openssl xz-utils libatomic1');
   expect(calls()).toContain('useradd --system --home-dir /var/lib/dbpilot --shell /usr/sbin/nologin dbpilot');
   expect(calls()).toContain('systemctl enable --now dbpilot.service dbpilot-update.path');
+  // A reinstall must not show the code of an earlier installation, which is still in the journal.
+  expect(calls()).toMatch(/journalctl --unit dbpilot.service --since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d /);
 });
 
 test.skipIf(!openssl)('a changed file is refused before anything is installed', () => {
@@ -95,6 +97,13 @@ test.skipIf(!openssl)('a changed file is refused before anything is installed', 
   expect(r.stderr).toContain('dbpilot-1.2.0-linux-x64.tar.gz does not match the signed release');
   expect(calls()).toBe('');
   expect(existsSync(join(root, 'opt'))).toBe(false);
+});
+
+test.skipIf(!openssl)('a file missing from the release folder is named, before anything is installed', () => {
+  rmSync(join(release, `node-v${NODE}-linux-x64.tar.xz`));
+  const r = install('--domain', 'db.example.com');
+  expect([r.status, r.stderr]).toEqual([1, expect.stringContaining(`node-v${NODE}-linux-x64.tar.xz is missing from`)]);
+  expect(calls()).toBe('');
 });
 
 test.skipIf(!openssl)('a release signed by another key is refused', () => {

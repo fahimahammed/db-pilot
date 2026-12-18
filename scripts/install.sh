@@ -46,6 +46,8 @@ trap 'rm -rf "$WORK"' EXIT
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$HERE/manifest.json" ]; then
   DIR="$HERE"
+  # Everything must already be in this folder.
+  fetch() { die "$1 is missing from $DIR. Download every file of the release into one folder"; }
 else
   [ -n "$WANTED" ] || die "Name the version to install, such as: sudo sh install.sh --domain $DOMAIN 1.2.0"
   echo "$WANTED" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "$WANTED is not a version like 1.2.0"
@@ -119,10 +121,12 @@ chmod 755 "$R/usr/local/bin/dbpilot" "$R/usr/local/sbin/dbpilot-update"
 say "Starting dbpilot"
 systemctl daemon-reload
 systemctl reload-or-restart caddy.service
+# Only lines of this start: after a removal, the journal still holds the code of the old installation.
+STARTED="$(date '+%Y-%m-%d %H:%M:%S')"
 systemctl enable --now dbpilot.service dbpilot-update.path
 CODE=""
 for _ in $(seq 1 60); do
-  CODE="$(journalctl --unit dbpilot.service --output cat --no-pager | sed -n 's/^Setup code: //p' | tail -n 1)"
+  CODE="$(journalctl --unit dbpilot.service --since "$STARTED" --output cat --no-pager | sed -n 's/^Setup code: //p' | tail -n 1)"
   [ -z "$CODE" ] || break
   sleep 1
 done

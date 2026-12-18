@@ -4,6 +4,17 @@ Self-hosted MongoDB hosting and management. You run dbpilot on one **control ser
 
 > **Status.** The features are built and tested against simulated servers. They are still being proven on real servers. Use throwaway servers and fake data until you have passed the checks in [docs/05-human-testing-guide.md](./docs/05-human-testing-guide.md), and read [docs/06-production-deployment.md](./docs/06-production-deployment.md) before you put real data on it.
 
+## Which installation do you need?
+
+| You want to | Where it runs | Follow |
+|---|---|---|
+| Run dbpilot for real (or for a real test) | An Ubuntu 24.04 control server | [2. What you need](#2-what-you-need), then [3. Install dbpilot](#3-install-dbpilot-on-the-control-server) |
+| Get the database servers ready | Each Ubuntu 24.04 database server | [4. Prepare the database servers](#4-prepare-the-database-servers) |
+| Create test servers without clicking through a cloud console | AWS EC2, driven from your Mac or Linux PC | [10. Test servers on AWS](#10-test-servers-on-aws) |
+| Work on the code, run the tests, or try the console locally | Your Mac or Linux PC (Windows: WSL 2) | [11. Run from source](#11-run-from-source) |
+| Publish a signed release | GitHub Actions | [docs/09-github-release.md](./docs/09-github-release.md) |
+| Update or remove an installed dbpilot | The control server | [8. Day-to-day](#8-day-to-day) |
+
 ## Contents
 
 1. [How it fits together](#1-how-it-fits-together)
@@ -263,15 +274,19 @@ sudo -u dbpilot ssh -i /var/lib/dbpilot/.ssh/dbpilot_lab dbpilot@<DB_PRIVATE_IP>
 
 Use the **private** IP of each database server whenever you have one.
 
-**BROWSER:** open **Servers** and choose **Add a server**. Enter a name (`db1`), the address, the user `dbpilot` and the key. Pick the key file on the control server, `/var/lib/dbpilot/.ssh/dbpilot_lab`, or paste a key from your PC (dbpilot stores it encrypted).
+There are two ways. Both end with the same server in the console.
 
-**Or on CONTROL:**
+**With the key from step 4.1 (recommended), on CONTROL.** The key stays a file on the control server, and dbpilot reads it from there:
 ```bash
 sudo -u dbpilot dbpilot server add --name db1 --host <DB_PRIVATE_IP> --user dbpilot --key /var/lib/dbpilot/.ssh/dbpilot_lab
 sudo -u dbpilot dbpilot server check db1
 ```
 
-dbpilot shows the server's fingerprint and asks you to confirm it. Accept it **only** if it matches the one from step 4.4. Then run **Check**. A check only reads from the server. Every blocking check must pass before you can create a database. Repeat for each database server.
+The command prints the server's fingerprint and asks `Does this match your server? (yes/no)`. Type `yes` **only** if it matches the one from step 4.4. The key file must be readable by its owner only (`chmod 600`), or dbpilot refuses it.
+
+**With a key from your PC, in the BROWSER.** Open **Servers** and choose **Add a server**. Enter a name (`db1`), the address, the user `dbpilot`, and paste the private key or choose the key file. The file picker reads a file **on your PC**, not on the control server. The key is sent to the control server and stored encrypted. Use this only for a key that you created on your PC for this purpose: the key from step 4.1 never leaves the control server. dbpilot shows the fingerprint; accept it **only** if it matches the one from step 4.4.
+
+Then run **Check** on the server (or `server check` as above). A check only reads from the server. Every blocking check must pass before you can create a database. Repeat for each database server.
 
 For three servers, give each a **place** under **Servers**, such as `hetzner fsn1-dc14` or `aws ap-southeast-1a`. dbpilot asks you to confirm when two servers of one database share a place, and refuses one machine twice.
 
@@ -448,18 +463,87 @@ Then continue at [section 3](#3-install-dbpilot-on-the-control-server) here. The
 
 ## 11. Run from source
 
-For development. Needs Node.js 26 and pnpm 12. Nothing is installed globally; tools stay in the project folder.
+For development, for running the tests, or for trying the console on your own computer. This is **not** how to install dbpilot on a server: use [section 3](#3-install-dbpilot-on-the-control-server) for that, because only a release is signed and checked.
 
+### 11.1 What you need
+
+| Tool | Version | Check | Notes |
+|---|---|---|---|
+| macOS or Linux, `x86_64` or `arm64` | | `uname -sm` | On Windows, use WSL 2 with Ubuntu 24.04 |
+| Git | any | `git --version` | |
+| Node.js | 26 (the exact version is in `.node-version`) | `node --version` | With [nvm](https://github.com/nvm-sh/nvm): `nvm install` in the project folder reads `.node-version` |
+| pnpm | 12 (the exact version is `packageManager` in `package.json`) | `pnpm --version` | Without pnpm, put `npx --yes pnpm@12.18.0` in place of `pnpm` in every command below. Nothing is installed globally then |
+| `curl`, `tar`, `xz` | any | | Used to download Go and the test browser |
+| OpenSSL 3 | 3.x, not LibreSSL | `openssl version` | Only for the installer tests. Without it those tests are skipped. On macOS: `brew install openssl@3` |
+
+You do **not** need Go, Docker, MongoDB or a browser for the tests. The first `pnpm build` or `pnpm test` downloads Go into `.tools/` and checks its checksum. `pnpm browser:install` puts the test browser in `.browsers/`. Both folders stay inside the project and are ignored by git.
+
+### 11.2 Get the code and build it
+
+**MAC**
 ```bash
 git clone https://github.com/fahimahammed/db-pilot.git && cd db-pilot
-pnpm install --frozen-lockfile
-pnpm build
-pnpm start          # console on http://127.0.0.1:3000, setup code printed once
+nvm install                          # only if you use nvm: installs and selects Node.js 26
+pnpm install --frozen-lockfile       # exactly the locked dependencies
+pnpm build                           # web console into apps/web/dist, helper into helper/dist
 ```
 
-On a server, open the console through a tunnel: `ssh -L 3000:127.0.0.1:3000 <user>@<CONTROL_IP>`.
+✅ **You should see** `Built helper/dist/dbpilot-helper-linux-amd64` and `...-linux-arm64` at the end. The first build takes longer because it downloads Go.
 
-Checks: `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`.
+### 11.3 Start the console
+
+**MAC**
+```bash
+pnpm start
+```
+
+✅ **You should see** `dbpilot is running at http://127.0.0.1:3000` and, on the first start, `Setup code: ...`. Open <http://127.0.0.1:3000/>, enter the code, and continue as in [step 3.4](#34-create-the-first-owner). Stop it with `Ctrl+C`.
+
+- Data and the master key are in `~/.dbpilot/`. Delete that folder to start from zero, with a new setup code.
+- Only `localhost` and `127.0.0.1` are accepted as addresses until `DBPILOT_PUBLIC_URL` is set. To open a console that runs on a server, use a tunnel: `ssh -L 3000:127.0.0.1:3000 <user>@<SERVER_IP>`, then open <http://127.0.0.1:3000/> on your PC.
+- To change the web console with live reload, keep `pnpm start` running and run `pnpm --filter @dbpilot/web dev` in a second terminal. Open the address that Vite prints (<http://localhost:5173/>). It sends `/api` to port 3000.
+- The CLI uses the same data: `pnpm dbpilot server list`, `pnpm dbpilot --help`.
+
+Settings, all optional, as environment variables:
+
+| Variable | Default | Use |
+|---|---|---|
+| `DBPILOT_DATA_DIR` | `~/.dbpilot` | The SQLite database and the `imports` folder |
+| `DBPILOT_MASTER_KEY_FILE` | `<DATA_DIR>/master.key` | Key that encrypts stored secrets |
+| `DBPILOT_PORT` | `3000` | Port on `127.0.0.1` |
+| `DBPILOT_PUBLIC_URL` | none | The `https://` address of a proxy in front of dbpilot. Set by the installer |
+| `DBPILOT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `DBPILOT_RELEASES` | GitHub releases | Where `install.sh` and `dbpilot-update` download releases |
+
+### 11.4 Run the checks
+
+The same checks as CI, all on your computer:
+
+**MAC**
+```bash
+pnpm typecheck                       # TypeScript, also of the web console
+pnpm test                            # unit tests, then go vet and the helper's Go tests
+pnpm browser:install                 # once: Chromium for the browser tests, into .browsers/
+pnpm test:e2e                        # builds, then runs the browser tests
+```
+
+Run one test file with `pnpm exec vitest run <path>`. The browser tests talk to simulated servers, so no real servers are needed. For tests on real servers, see [docs/05-human-testing-guide.md](./docs/05-human-testing-guide.md) and [section 10](#10-test-servers-on-aws).
+
+### 11.5 Project layout
+
+| Folder | What |
+|---|---|
+| `apps/api` | The controller: HTTP API, sign-in, and the worker that runs operations |
+| `apps/web` | The web console (React) |
+| `apps/cli` | The `dbpilot` command and the root updater `dbpilot-update` |
+| `packages/core` | Shared rules: operations, roles, preflight checks, release signatures |
+| `packages/store` | SQLite storage, migrations and encryption of secrets |
+| `packages/ssh` | SSH with host key checks |
+| `packages/cluster` | Creating and running databases: steps, monitor, alerts, DNS |
+| `packages/backup` | S3 and R2 storage, backup locks and restore windows |
+| `helper` | The Go helper, the only way dbpilot gets root on a database server |
+| `scripts` | Installer, release build, systemd units |
+| `infra/aws-lab` | Test servers on AWS EC2 |
 
 To publish a release, see [docs/09-github-release.md](./docs/09-github-release.md).
 
