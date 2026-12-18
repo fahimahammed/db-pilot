@@ -83,6 +83,7 @@ test.skipIf(!openssl)('installs a verified release, starts it and prints the set
     'DBPILOT_DATA_DIR=/var/lib/dbpilot\nDBPILOT_MASTER_KEY_FILE=/etc/dbpilot/keys/master.key\nDBPILOT_PORT=3000\nDBPILOT_PUBLIC_URL=https://db.example.com\n');
   expect(readFileSync(join(root, 'etc/caddy/Caddyfile'), 'utf8')).toContain('db.example.com {\n\treverse_proxy 127.0.0.1:3000\n}');
   expect(existsSync(join(root, 'etc/systemd/system/dbpilot-update.path'))).toBe(true);
+  expect(readFileSync(join(root, 'usr/local/sbin/dbpilot-uninstall'), 'utf8')).toContain('exec sh /opt/dbpilot/current/scripts/uninstall.sh');
   expect(calls()).toContain('apt-get install -y -q caddy ca-certificates openssl xz-utils libatomic1');
   expect(calls()).toContain('useradd --system --home-dir /var/lib/dbpilot --shell /usr/sbin/nologin dbpilot');
   expect(calls()).toContain('systemctl enable --now dbpilot.service dbpilot-update.path');

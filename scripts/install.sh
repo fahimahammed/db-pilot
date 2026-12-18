@@ -116,7 +116,8 @@ cp "$TARGET/scripts/systemd/dbpilot.service" "$TARGET/scripts/systemd/dbpilot-up
   "$TARGET/scripts/systemd/dbpilot-update.path" "$R/etc/systemd/system/"
 printf '#!/bin/sh\n# Runs as the dbpilot user: sudo -u dbpilot dbpilot <command>\nset -a\n. /etc/dbpilot/env\nset +a\nexec /opt/dbpilot/current/node/bin/node /opt/dbpilot/current/apps/cli/src/main.ts "$@"\n' > "$R/usr/local/bin/dbpilot"
 printf '#!/bin/sh\n# Updates dbpilot: sudo dbpilot-update <version>\nexec /opt/dbpilot/current/node/bin/node /opt/dbpilot/current/apps/cli/src/updater.ts "$@"\n' > "$R/usr/local/sbin/dbpilot-update"
-chmod 755 "$R/usr/local/bin/dbpilot" "$R/usr/local/sbin/dbpilot-update"
+printf '#!/bin/sh\n# Removes dbpilot from this server, after a warning: sudo dbpilot-uninstall\nexec sh /opt/dbpilot/current/scripts/uninstall.sh "$@"\n' > "$R/usr/local/sbin/dbpilot-uninstall"
+chmod 755 "$R/usr/local/bin/dbpilot" "$R/usr/local/sbin/dbpilot-update" "$R/usr/local/sbin/dbpilot-uninstall"
 
 say "Starting dbpilot"
 systemctl daemon-reload

@@ -13,7 +13,7 @@ Self-hosted MongoDB hosting and management. You run dbpilot on one **control ser
 | Create test servers without clicking through a cloud console | AWS EC2, driven from your Mac or Linux PC | [10. Test servers on AWS](#10-test-servers-on-aws) |
 | Work on the code, run the tests, or try the console locally | Your Mac or Linux PC (Windows: WSL 2) | [11. Run from source](#11-run-from-source) |
 | Publish a signed release | GitHub Actions | [docs/09-github-release.md](./docs/09-github-release.md) |
-| Update or remove an installed dbpilot | The control server | [8. Day-to-day](#8-day-to-day) |
+| Update or remove an installed dbpilot | The control server | [8. Day-to-day](#8-day-to-day), [Remove dbpilot](#remove-dbpilot-from-the-control-server) |
 
 ## Contents
 
@@ -402,13 +402,36 @@ Under **Backups**, save a storage for **This controller** (you need a recovery k
 | Read the log | `sudo journalctl --unit dbpilot.service -n 50 --no-pager` |
 | Restart | `sudo systemctl restart dbpilot` |
 | Update dbpilot | `sudo dbpilot-update <version>` |
+| Remove dbpilot (asks first) | `sudo dbpilot-uninstall`, see [Remove dbpilot](#remove-dbpilot-from-the-control-server) |
 | Lost password, authenticator or backup codes | `sudo -u dbpilot dbpilot user reset <email>` (prints an invite code) |
 | Lost `master.key` | `sudo -u dbpilot dbpilot key recover` (asks for the recovery key) |
 | Lost control server | `dbpilot controller restore` on a new one, see [runbook R5](./docs/07-operations-runbook.md#r5-the-control-server-is-lost) |
 
 ### Remove dbpilot from the control server
 
-Only on a server with nothing you need. This does not touch your database servers.
+> ⚠️ **Warning: this cannot be undone.** It deletes dbpilot's database (users, servers, settings, audit log), the master key, and SSH keys kept as files on the control server. MongoDB keeps running on your database servers, but **nothing manages it any more**: no failover help, alerts, updates or new backups. To move dbpilot to another server instead, follow [runbook R5](./docs/07-operations-runbook.md#r5-the-control-server-is-lost).
+
+**CONTROL**
+```bash
+sudo dbpilot-uninstall
+```
+
+It shows what will be deleted and what stays, then asks you to type `uninstall dbpilot`. Anything else stops it, and nothing changes.
+
+| Option | Effect |
+|---|---|
+| (none) | Removes the program, its services, `/var/lib/dbpilot`, `/var/lib/dbpilot-update`, `/etc/dbpilot` and the `dbpilot` system user |
+| `--keep-data` | Removes only the program and its services. The database, settings and master key stay |
+
+What stays in every case:
+
+- **MongoDB on the database servers,** with its data, users and firewall. To end dbpilot's access, remove `/home/dbpilot/.ssh/authorized_keys` on each database server.
+- **Backups in your bucket.** Delete the bucket yourself when you no longer need them.
+- **Caddy.** dbpilot's Caddyfile is removed, and the one from before dbpilot is put back if there was one.
+
+The installer refuses to run again while `/opt/dbpilot/current` or `/var/lib/dbpilot/dbpilot.db` exist, so after `--keep-data` it cannot install over the kept data.
+
+**Installed with a release older than the one that added `dbpilot-uninstall`?** If that command is not found, remove dbpilot by hand. Stop first if anything on the server is still needed.
 
 **CONTROL**
 ```bash
@@ -417,8 +440,6 @@ sudo rm -f /etc/systemd/system/dbpilot.service /etc/systemd/system/dbpilot-updat
 sudo systemctl daemon-reload
 sudo rm -rf /opt/dbpilot /var/lib/dbpilot /var/lib/dbpilot-update /etc/dbpilot
 ```
-
-The installer refuses to run again while `/opt/dbpilot/current` or `/var/lib/dbpilot/dbpilot.db` exist.
 
 ### Security notes
 
@@ -542,7 +563,7 @@ Run one test file with `pnpm exec vitest run <path>`. The browser tests talk to 
 | `packages/cluster` | Creating and running databases: steps, monitor, alerts, DNS |
 | `packages/backup` | S3 and R2 storage, backup locks and restore windows |
 | `helper` | The Go helper, the only way dbpilot gets root on a database server |
-| `scripts` | Installer, release build, systemd units |
+| `scripts` | Installer, uninstaller, release build, systemd units |
 | `infra/aws-lab` | Test servers on AWS EC2 |
 
 To publish a release, see [docs/09-github-release.md](./docs/09-github-release.md).
