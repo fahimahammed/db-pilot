@@ -82,7 +82,7 @@ function InviteUser() {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Invite a user</h2>
+      <h2 className="text-lg font-medium">Invite a user</h2>
       <form className="space-y-4" onSubmit={submit}>
         <Field label="Email" type="email" value={email} onValue={setEmail} autoComplete="off" />
         <Labeled label="Role" hint={ROLE_HELP[role]}>
@@ -120,7 +120,7 @@ function RecoveryKey({ exists }: { exists: boolean }) {
   };
   return (
     <Card>
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Recovery key</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-medium">Recovery key</h2>
       <p>
         It opens the stored secrets when the file <code>master.key</code> is lost. Keep it offline, away from the
         control server.

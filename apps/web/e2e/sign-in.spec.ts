@@ -193,6 +193,29 @@ test('secrets are never stored by the page', async ({ page, control }) => {
   expect(page.url()).toBe(`${control.url}/`);
 });
 
+test('the password can be shown, help for a lost account is one click away, and nothing about the installation is shown', async ({ page, control }) => {
+  await control.signIn(page, 'owner');
+  await page.context().clearCookies();
+  await page.goto(control.url);
+  await expect(heading(page, 'Sign in')).toBeVisible();
+  const password = page.getByLabel('Password');
+  await password.fill(PASSWORD);
+  await expect(password).toHaveAttribute('type', 'password');
+  await button(page, 'Show').click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(button(page, 'Hide')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Hide').click();
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(page.getByText('Ask an owner')).toBeHidden();
+  await page.getByText('Cannot sign in?').click();
+  await expect(page.getByText('Ask an owner')).toBeVisible();
+  // Anyone can see this page: it names no command, path or version of this installation.
+  for (const secret of ['sudo', 'journalctl', '/var/lib', 'Version', 'Development build']) {
+    await expect(page.getByText(secret)).toHaveCount(0);
+  }
+  await expectAccessible(page);
+});
+
 test('a controller that cannot be reached is explained', async ({ page, control }) => {
   await page.goto(control.url);
   await expect(heading(page, 'Set up dbpilot')).toBeVisible();

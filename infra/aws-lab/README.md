@@ -1,8 +1,13 @@
 # AWS lab for dbpilot
 
-Create **4 test servers on AWS** with a few commands: one `control` server for dbpilot and three database servers, `db1`, `db2` and `db3`. All four use **one SSH key**. The code is Pulumi (Python), driven by `make`, so you never type a long command.
+Create **4 test servers on AWS**, install dbpilot on one of them, add the other three as database servers, and test it, with short `make` commands. The code is Pulumi (Python).
 
-Follow the steps in order, from A to Z. Every command says where to run it. Run all of them in this folder:
+| Server | Job | SSH key |
+|---|---|---|
+| `control` | Runs the dbpilot console. Fixed public address (Elastic IP) | `~/.ssh/dbpilot-control` |
+| `db1`, `db2`, `db3` | Run MongoDB. Reached only through `control` | `~/.ssh/dbpilot-db` |
+
+Follow the steps in order, from A to Z. Run every command on your computer, in this folder:
 
 ```bash
 cd ~/Projects/dbpilot/infra/aws-lab
@@ -10,14 +15,39 @@ cd ~/Projects/dbpilot/infra/aws-lab
 
 > Servers cost money while they run, about **US$0.17 per hour** for all four, plus disks and the Elastic IP. The last step (Z) deletes everything.
 
+## The short version
+
+When you have done it once and know the steps:
+
+```bash
+make setup aws-bootstrap aws-use-bootstrap   # tools and AWS login (A to E)
+make key config open-web                     # two SSH keys, settings, web ports (F to H)
+make up                                      # 4 servers (J)
+make ssh-config fingerprints kernel          # SSH names, fingerprints, kernel 6.8 (L to N)
+make install                                 # dbpilot on control, prints the setup code (O)
+#   browser: create the owner (P)
+make servers add-servers                     # dbpilot gets the db key, adds db1 to db3 (Q, R)
+make lab-test                                # every check PASS (S)
+#   then the tests in step T, and finally: make destroy
+```
+
 ## What you will have at the end
 
-| Server | Job |
-|---|---|
-| `control` | Runs the dbpilot console. Has a fixed public address (Elastic IP) |
-| `db1`, `db2`, `db3` | Run MongoDB. No public access, reached through `control` |
+- A VPC with 4 subnets in 3 zones, an internet gateway and 2 security groups (firewalls).
+- Two SSH key pairs in AWS: `dbpilot-lab-control` and `dbpilot-lab-db`.
+- On `db1`, `db2`, `db3`: the user `dbpilot`, made at first boot, opened by the database key, with full `sudo` in `/etc/sudoers.d/dbpilot-lab`. That is main README step 4.2, already done. dbpilot deletes that file when the database is ready, and the user can then run only dbpilot's own helper.
+- dbpilot on `control`, with the database key at `/var/lib/dbpilot/.ssh/dbpilot_db`.
 
-Also created: a VPC with 4 subnets, an internet gateway, 2 security groups (firewalls) and one SSH key pair named `dbpilot-lab`. SSH and MongoDB are never open to the internet. Only ports 80 and 443 of `control` are, and only if you choose so (step H).
+What is open:
+
+| Port | Open to |
+|---|---|
+| 22 on `control` | Your IP only |
+| 80, 443 on `control` | The internet, after `make open-web` (the certificate needs it) |
+| 22 on `db1` to `db3` | `control` only |
+| 27017 on `db1` to `db3` | `control` and each other. Also your IP after `make open-mongo` |
+
+**Why two keys.** Whoever has the control key can manage dbpilot's server, and whoever has the database key can log in to the database servers. Keeping them apart lets you give dbpilot only the key it needs. In this lab the database key also opens the `ubuntu` user of the database servers, who has full `sudo`. That is fine for a test lab. On real servers, give dbpilot a key that opens only the `dbpilot` user (main README section 4).
 
 Everything stays inside the project folder. Nothing is installed globally:
 
@@ -27,6 +57,9 @@ Everything stays inside the project folder. Nothing is installed globally:
 | Pulumi | `../../.tools/pulumi` |
 | AWS keys | `.aws/` |
 | Pulumi state (what exists in AWS) | `.state/` |
+| SSH names, saved fingerprints | `.ssh_config`, `.fingerprints` |
+
+The two SSH keys are the only files outside the folder, in `~/.ssh/`.
 
 ## Words you will see
 
@@ -36,6 +69,7 @@ Everything stays inside the project folder. Nothing is installed globally:
 - **Elastic IP:** a fixed public address that does not change when you stop the server.
 - **Private IP:** a server's address inside AWS. Servers talk to each other with it.
 - **Jump host:** `control`. You reach the database servers by going through it.
+- **Fingerprint:** a short code that identifies a server's SSH host key. You compare it to be sure you talk to the real server.
 
 ## A. What you need
 
@@ -48,7 +82,7 @@ Everything stays inside the project folder. Nothing is installed globally:
 
 - An AWS account with a card.
 - This repository on your computer.
-- A domain you can edit, such as `dbpilot.example.com`, if you want HTTPS for the dbpilot console.
+- Nothing else. A domain of your own is optional: without one, the console uses a free `sslip.io` name (step O).
 
 ## B. Get an AWS access key (the only step in the browser)
 
@@ -116,13 +150,20 @@ If you used `make aws-user`, delete the first key now. If you used `make aws-use
 make aws-bootstrap-delete
 ```
 
-## F. Create the SSH key
+## F. Create the two SSH keys
 
 ```bash
 make key
 ```
 
-This makes `~/.ssh/dbpilot-lab` (private) and `~/.ssh/dbpilot-lab.pub` (public) once. All four servers use it. If the key exists, it does nothing.
+✅ **You should see** `Created /Users/<you>/.ssh/dbpilot-control` and `Created /Users/<you>/.ssh/dbpilot-db`. If a key exists, it is kept.
+
+| Key | Opens | Who uses it |
+|---|---|---|
+| `~/.ssh/dbpilot-control` | `control` as `ubuntu` | You |
+| `~/.ssh/dbpilot-db` | `db1`, `db2`, `db3` as `ubuntu` and as `dbpilot` | You, and dbpilot on `control` (step Q copies it there) |
+
+Only the `.pub` files go to AWS. Never share or commit the files without `.pub`.
 
 ## G. Create the stack and settings
 
@@ -130,17 +171,19 @@ This makes `~/.ssh/dbpilot-lab` (private) and `~/.ssh/dbpilot-lab.pub` (public) 
 make config
 ```
 
-It creates the stack `dev` and sets your public key, **your current IP** (so only you can SSH in) and the region. The last line shows the settings.
+It creates the stack `dev` and sets both public keys, **your current IP** (so only you can SSH in) and the region. The last lines show the settings: `control_public_key`, `db_public_key`, `my_ip` and `aws:region`.
 
-> `make config` writes your IP and key into `Pulumi.dev.yaml`. Do not commit that file with your own values.
+> `make config` writes your IP and keys into `Pulumi.dev.yaml`. Do not commit that file with your own values.
 
-## H. Open the web ports (only if you use a domain)
+Used the older one-key lab before? `make config` removes its old `public_key` setting. The next `make up` then **replaces all four servers**, because a server's key cannot change after it starts.
 
-A real domain needs ports 80 and 443 open to the internet, because Let's Encrypt must reach the server to give it a certificate. Skip this step if you only test over SSH.
+## H. Open the web ports
 
 ```bash
 make open-web
 ```
+
+dbpilot's console needs HTTPS, and Let's Encrypt must reach `control` on ports 80 and 443 to give it a certificate. Without this, `make install` stops at its port check.
 
 ## I. Check the vCPU limit (new accounts)
 
@@ -168,7 +211,7 @@ If the quota commands say `AccessDenied`, skip this step. If `make up` later fai
 make preview
 ```
 
-It lists what will be created and changes nothing. Read it. ✅ **You should see** about `29 to create`.
+It lists what will be created and changes nothing. Read it. ✅ **You should see** `29 to create` (30 after `make open-mongo`).
 
 ```bash
 make up
@@ -181,7 +224,7 @@ make outputs
 make status
 ```
 
-`make outputs` prints the addresses. Write down `control_public_ip` and the `db1`, `db2`, `db3` **private** IPs. `make status` must show 4 running servers.
+`make outputs` prints the addresses. `make status` must show 4 running servers.
 
 ## K. Allow SSH from your current IP
 
@@ -191,167 +234,248 @@ Your home or office IP can change (a new Wi-Fi, a hotspot, or a provider that ro
 make my-ip
 ```
 
-It sets your current IP and runs `pulumi up`. The preview must show only one rule changing (`control-ssh`). Type `yes`. Do this whenever SSH stops working.
+It sets your current IP and runs `pulumi up`. The preview must show only the rules for your IP changing. Type `yes`.
 
 ## L. Make SSH easy
-
-The database servers have no public address, so you must reach them through `control`. This command writes a small config so you can just type the server's name:
 
 ```bash
 make ssh-config
 ```
 
-Test all four servers:
+It writes `.ssh_config`, so you can log in by name. `control` uses the control key, and `db1` to `db3` use the database key and go through `control`. Test all four:
 
 ```bash
 for n in control db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'hostname; uname -r'; done
 ```
 
-✅ **You should see** four host names and the kernel `7.0.0-...-aws` for each. The first time, SSH may say it added the host to known hosts. That is fine.
+✅ **You should see** four host names and a kernel for each. The first time, SSH says it added the host to known hosts. That is fine.
 
-Do not use `ssh -i KEY -J ...`. It sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. Use `ssh -F .ssh_config <name>`.
+Do not use `ssh -i KEY -J ...`. It sends the key only to the last server, so the jump host answers `Permission denied (publickey)`. Always use `ssh -F .ssh_config <name>`.
 
-## M. Treat the servers as normal VPS servers
+## M. Save the trusted fingerprints
 
-Pulumi only launched the servers. From here, they are four ordinary Ubuntu 24.04 servers, and you set up dbpilot with the [main README](../../README.md), exactly as on any VPS. This table shows what to use from the lab:
-
-| Main README says | On this lab |
-|---|---|
-| Control server | `control`. Log in: `ssh -F .ssh_config control` |
-| Database server (DB) | `db1`, `db2`, `db3`. Log in: `ssh -F .ssh_config db1` (through `control`) |
-| Private IP | `db1_private_ip`, `db2_private_ip`, `db3_private_ip` from `make outputs` |
-| Provider firewall (3.2) | Already done by Pulumi. Ports 80 and 443 open only if you ran `make open-web` |
-| Domain (3.1) | `A` record for your domain, set to `control_public_ip` |
-| Login user | `ubuntu`, who can use `sudo` |
-
-Do these main README sections in order, on the servers named above:
-
-1. **Section 3**, install dbpilot on `control`, then create the owner in the browser.
-2. **Step 4.1** on `control`: create dbpilot's SSH key.
-3. **Steps 4.2 to 4.4** on **each** of `db1`, `db2`, `db3`: check the kernel and CPU (the kernel needs a fix, see step N), create the `dbpilot` user with the public key, and note the fingerprint (AWS also prints it, see step O).
-4. **Step 4.5** on `control`: test the login to each database server.
-5. **Section 5** in the browser: add the three servers with their private IPs.
-6. **Section 6** in the browser: create the database.
-
-Two things are different on AWS:
-
-- **The database servers have no public SSH.** Their firewall allows SSH only from `control`. Always log in with `ssh -F .ssh_config db1`. Do not use `ssh -i KEY -J ...`. It sends the key only to the last server, so the jump host answers `Permission denied (publickey)`.
-- **Use private IPs** when you add servers in dbpilot. They stay the same after a stop and start.
-
-## N. Fix the kernel on the database servers
-
-This is step 4.2 of the main README, done by one script. AWS gives kernel 7.0, and MongoDB warns that it can crash on kernels 6.19 to 7.0.13. Move each database server to 6.8:
-
-```bash
-./fix-kernel.sh db1
-./fix-kernel.sh db2
-./fix-kernel.sh db3
-```
-
-Each run installs the 6.8 AWS kernel, removes the 7.0 one, reboots the server and waits up to 5 minutes for it to return. Use it only on new, empty servers. Check:
-
-```bash
-for n in db1 db2 db3; do echo "== $n"; ssh -n -F .ssh_config $n 'uname -r'; done
-```
-
-✅ **You should see** `6.8.0-...-aws` for all three. If a server does not come back, terminate it in the AWS console, run `make up` to create it again, then run `make ssh-config` and `./fix-kernel.sh` for it.
-
-## O. Get the trusted fingerprints
-
-This is step 4.4 of the main README. It protects you from a fake server, so it is worth five minutes.
-
-### What a fingerprint is
-
-Every server has a secret identity called its **SSH host key**. The **fingerprint** is a short code made from that key. It looks like this:
-
-```
-256 SHA256:LDOf3fHO849jaPezatpu1hMRjtgNEPwbg5aDyR5hk+k root@ip-10-0-2-195 (ED25519)
-```
-
-Two different servers never have the same fingerprint.
-
-### Why you check it
-
-The first time dbpilot connects to a database server, it shows that server's fingerprint and asks whether to trust it. If you click "yes" without checking, someone who sits between dbpilot and the server could answer in its place. dbpilot would then send its SSH key and its commands to that stranger.
-
-If you compare the fingerprint with a value you got from a **trusted source**, you rule that out. Trust it only when the two match.
-
-### Which source to trust
-
-| Source | Trust | Why |
-|---|---|---|
-| The AWS boot log (`make fingerprints`) | Best | AWS wrote it when the server first started. You read it through your AWS login, a separate route from the network between dbpilot and the server |
-| The server itself over SSH (`make fingerprints-ssh`) | Good enough for a test lab | A fake server would show its own fingerprint, so this proves little against an attacker. It is fine here, because you created these servers a few minutes ago |
-| Nothing (click "yes") | Never | This is exactly what the check is meant to stop |
-
-### Get the fingerprints
-
-Run on your computer, in this folder:
+Do this **now**, before step N. The kernel fix reboots the servers, and AWS then drops the fingerprints from the boot log.
 
 ```bash
 make fingerprints
 ```
 
-✅ **You should see**, for each of `db1`, `db2`, `db3`, one line ending in `(ED25519)`:
+✅ **You should see**, for each of `db1`, `db2`, `db3`, one line ending in `(ED25519)`, then `Saved in .fingerprints`:
 
 ```
 == db1
 256 SHA256:LDOf3fHO849jaPezatpu1hMRjtgNEPwbg5aDyR5hk+k root@ip-10-0-2-195 (ED25519)
 ```
 
-Copy the part that starts with `SHA256:` for each server and keep it somewhere you can see it while you add the servers in dbpilot (step S).
+**Why.** The first time dbpilot connects to a server, it shows the server's fingerprint and asks whether to trust it. If you say yes without checking, someone between dbpilot and the server could answer in its place and receive dbpilot's key and commands. AWS wrote these values when each server first started, and you read them through your AWS login, a separate route. So they are a value you can trust. Step R prints them next to what dbpilot shows.
 
-### If it prints "not in the AWS log any more"
+If it prints `not in the AWS log any more`, run `make fingerprints-ssh`. That reads them from the servers over SSH. It proves less, but is fine for servers you created minutes ago. Copy those values by hand when you compare in step R.
 
-AWS keeps the fingerprints only in the boot log of the **first** start, and the log is cut after many reboots. The kernel fix in step N reboots each server twice, so this is common. Then read them from the servers over SSH:
+A fingerprint stays the same after a reboot. It changes only when a server is **replaced**, for example after `make destroy` and `make up`. Then run `make fingerprints` again.
+
+## N. Move the database servers to kernel 6.8
+
+The Ubuntu image on AWS starts with kernel 7.0, and MongoDB can crash on kernels 6.19 to 7.0.13. dbpilot's check blocks them (main README step 4.3).
 
 ```bash
-make ssh-config             # if you have not done it yet
-make fingerprints-ssh
+make kernel
 ```
 
-For a real server you would take the value from your provider's web console instead.
+For each database server in turn, it installs the 6.8 AWS kernel, reboots into it, removes 7.0 and reboots once more. It never removes the kernel that runs. About 5 minutes per server.
 
-### Use it in dbpilot
+✅ **You should see** `OK` three times. Check:
 
-In step S, dbpilot shows a fingerprint when you add each server. Compare it with your notes for **the same server**:
+```bash
+for n in db1 db2 db3; do ssh -n -F .ssh_config $n 'uname -r'; done     # 6.8.0-...-aws, three times
+```
 
-- **They match:** accept.
-- **They do not match:** stop and do not accept. Check that you compared the right server (a `db1` value against `db2` looks like a mismatch). If it still differs, something is wrong with the connection or the server was replaced. Do not continue until you know why.
+If a server does not come back, terminate it in the AWS console, then `make up ssh-config fingerprints` and `./fix-kernel.sh db1` (with its name).
 
-A fingerprint does not change when a server reboots. It changes when the server is **replaced** (for example after `make destroy` and `make up`), so read new values for a new lab.
+## O. Install dbpilot on `control`
 
-## P. Shortcut: prepare the database servers in one command (optional)
+```bash
+make install
+```
 
-Steps 4.1 and 4.3 of the main README create dbpilot's key on `control` and the `dbpilot` user on each database server by hand. This command does both, from your computer. Run it only **after** step Q (dbpilot installed). It stops with a message if there is no `dbpilot` user on `control` yet, because the key lives in dbpilot's folder:
+This is main README section 3. It:
+
+1. Uses the name `<control-ip>.sslip.io` for the console, for example `13-212-5-9.sslip.io`. That free public name points at the IP inside it, so you need no domain of your own. To use your own, set its `A` record to `control_public_ip` and run `make install DOMAIN=db.example.com`.
+2. Checks that the name points at `control` and that port 80 is open.
+3. Downloads the installer of the newest release on `control` and runs it. The installer checks the release signature before it changes anything. For another version: `make install VERSION=0.1.3`.
+
+✅ **You should see** at the end `dbpilot <version> is installed.`, a **setup code**, and the address of the console. Copy the setup code. It is shown once.
+
+> The lab installs a **published release**. To test changes that are not released yet, publish a release first. The installer accepts only releases signed with the dbpilot release key.
+
+## P. Create the owner (browser)
+
+Open the address from step O, such as `https://13-212-5-9.sslip.io/`. The first visit can take a minute while the certificate is created.
+
+1. Enter the setup code, your email and a password of at least 12 characters.
+2. Scan the QR code with an authenticator app, enter the code, and store the backup codes.
+3. Create the **recovery key** when the console asks, and keep it offline.
+
+That is main README step 3.4.
+
+## Q. Give dbpilot the database key
 
 ```bash
 make servers
 ```
 
-✅ **You should see** `READY` three times. The key is then `/var/lib/dbpilot/.ssh/dbpilot_lab` on `control`, and the user is `dbpilot`. If you prefer to learn the steps, skip this and do 4.1 and 4.3 by hand.
+It:
 
-## Q. Install dbpilot on `control`
+1. Copies `~/.ssh/dbpilot-db` to `control` as `/var/lib/dbpilot/.ssh/dbpilot_db`, owned by `dbpilot`, readable by it only. The key travels inside the SSH connection, never on a command line, and the script checks that it arrived unchanged.
+2. Waits until each database server has finished its first boot and has the user `dbpilot`.
+3. Logs in from `control`, as `dbpilot`, to each database server and runs `sudo`.
 
-Log in and follow [main README section 3](../../README.md#3-install-dbpilot-on-the-control-server):
+✅ **You should see** `db1 (10.0.2.x): READY` and the same for `db2` and `db3`.
+
+## R. Add the database servers to dbpilot
 
 ```bash
-ssh -F .ssh_config control
+make add-servers
 ```
 
-Point your domain's `A` record at `control_public_ip` first (`dig +short <domain>` must print it). A rebuilt lab gets a new IP, so change the record each time.
+For each of `db1`, `db2`, `db3`, it runs on `control`:
 
-## R. Create the owner
+```bash
+sudo -u dbpilot dbpilot server add --name db1 --host <private IP> --user dbpilot --key /var/lib/dbpilot/.ssh/dbpilot_db
+sudo -u dbpilot dbpilot server check db1
+```
 
-[Main README step 3.4](../../README.md#34-create-the-first-owner), in the browser.
+Before each one it prints the trusted fingerprint from step M. dbpilot then shows the fingerprint it sees and asks `Does this match your server? (yes/no)`.
 
-## S. Add the database servers
+- **They match:** type `yes`.
+- **They differ:** type `no`. Check that you compared the same server. If it still differs, stop and find out why.
 
-[Main README section 5](../../README.md#5-add-the-servers-to-dbpilot). Use the `dbpilot` user, the key `/var/lib/dbpilot/.ssh/dbpilot_lab` and the **private** IPs.
+The script never answers for you. ✅ **You should see** `Saved db1` and `db1 is ready.` for each server. A `WARN` line is advice. A `BLOCK` line must be solved before you can create a database. The most common one is the kernel (step N).
 
-## T. Create a database
+Then, in the console, open **Servers** and give each server a **place**, its AWS zone, such as `aws ap-southeast-1b` for `db1`, `1c` for `db2` and `1a` for `db3` (`make outputs` and the AWS console show them). dbpilot then knows they are in different zones.
 
-[Main README section 6](../../README.md#6-create-and-use-a-database). Enter the server's **private** IPv4 address as its own address.
+You can also add servers in the browser (**Servers**, **Add a server**), but the CLI is better here: the key stays on `control` and never passes through your browser.
+
+## S. Check the whole lab
+
+```bash
+make lab-test
+```
+
+It only reads, and prints `PASS` or `FAIL` for each check:
+
+| Group | Checks |
+|---|---|
+| Console | HTTPS with a valid certificate, the sign-in page, HTTP redirects to HTTPS, the API refuses requests without sign-in |
+| Control | `dbpilot`, `caddy` and `dbpilot-update.path` run. The database key belongs to `dbpilot` with mode 600 |
+| Firewall | SSH of `db1` to `db3` is closed to the internet |
+| Database servers | Kernel 6.8, `control` logs in as `dbpilot`, the server is added, and `server check` says ready |
+
+✅ **You should see** `21 passed, 0 failed`. Each `FAIL` names the step to repeat. If you used your own domain: `make lab-test DOMAIN=db.example.com`.
+
+## T. Test dbpilot
+
+Use fake data only. Write down each result (template: [docs/05-human-testing-guide.md](../../docs/05-human-testing-guide.md)): the test, the commit or release, `t3.medium`, the zones, `uname -r`, times and the result. `t3` servers are fine for testing functions, not for speed results.
+
+### T1. Create a highly available database
+
+In the console, open **Databases**, **Create database**, and choose **Three servers, highly available** with `db1`, `db2`, `db3`. Each server's own address is its **private** IP. If you will connect from your computer (T2), also enter each server's **public** IP (`make outputs`) as the address for applications.
+
+✅ The operation page shows every step done. The database page shows one primary and two secondaries, each with a vote.
+
+### T2. Connect from your computer
+
+```bash
+make open-mongo
+make up                        # one rule is added: 27017 from your IP
+```
+
+In the console, on the database page:
+
+1. Add a database user. Store the connection address shown **once**.
+2. Under **Who can connect**, allow your IP (`curl -4 -s https://checkip.amazonaws.com`).
+3. Download the CA file into this folder.
+
+```bash
+mongosh "<the address you stored>" --tlsCAFile ./<db>-ca.pem --eval 'db.runCommand({ hello: 1 }).isWritablePrimary'
+```
+
+✅ **You should see** `true`. Without the CA file, the connection must fail.
+
+### T3. Failover after a power loss
+
+This proves the main promise: when the primary dies, another server takes over by itself, and no confirmed write is lost.
+
+1. Start the writer in a second terminal. It writes a numbered document every 100 ms with `w: "majority"`, and prints each number only after it is confirmed:
+
+   ```bash
+   mongosh "<the address you stored>" --tlsCAFile ./<db>-ca.pem --quiet failover-writer.js | tee writes.log
+   ```
+
+2. Stop dbpilot. Failover must work without it:
+
+   ```bash
+   ssh -F .ssh_config control 'sudo systemctl stop dbpilot'
+   ```
+
+3. Find the primary: the database page from T1, or the writer's server. Cut its power:
+
+   ```bash
+   make crash N=db1             # the primary's name. Type the name to confirm
+   ```
+
+   This is an instant reset, with nothing saved, like pulling the plug. An EC2 **Stop** is not the same, because it shuts down cleanly.
+
+4. Watch the writer. It prints `FAILED` lines, then `RESUMED after N s`. That `N` is what users feel. **Target: 30 seconds or less.**
+5. Wait until the old primary is back (about a minute), then stop the writer with Ctrl+C.
+6. Check that no confirmed write is lost:
+
+   ```bash
+   grep -c '^OK' writes.log
+   mongosh "<the address you stored>" --tlsCAFile ./<db>-ca.pem --quiet --eval '
+     const want = new Set(require("fs").readFileSync("writes.log", "utf8").split("\n").filter((l) => l.startsWith("OK ")).map((l) => Number(l.split(" ")[1])));
+     const have = new Set(db.getSiblingDB("lab_failover").writes.distinct("n"));
+     print("missing:", [...want].filter((n) => !have.has(n)).length)'
+   ```
+
+   ✅ **You should see** `missing: 0`. A `FAILED` number may or may not exist afterwards. Both are fine.
+
+7. Start dbpilot again:
+
+   ```bash
+   ssh -F .ssh_config control 'sudo systemctl start dbpilot'
+   ```
+
+   ✅ The database page shows the new primary, and the old one as a secondary that caught up (delay close to 0).
+
+One pass proves little. Repeat T3 on other servers. The release gate is 100 passes.
+
+### T4. Planned stop and start
+
+```bash
+make stop N=db2                # a clean EC2 stop
+make start N=db2
+```
+
+✅ Writes continue while one server is down, and `db2` rejoins as a secondary. After a stop, AWS gives `db2` a **new public IP**. Its private IP stays, and dbpilot uses that. Only a client that reaches `db2` by its old public IP is affected. Change that server's application address on the database page.
+
+### T5. The console is lost
+
+```bash
+make crash N=control
+```
+
+✅ The writer of T3, if it runs, keeps writing: the databases do not need dbpilot. After about a minute the console is back at the same address, because `control` has an Elastic IP.
+
+### T6. More tests
+
+From the main README, on the same lab:
+
+- **Switch the primary** and **Test the firewall** on the database page ([section 6](../../README.md#6-create-and-use-a-database)).
+- Backups and a restore ([section 7](../../README.md#7-backups-and-restore)). They need an S3 or R2 bucket.
+- Two servers down: `make crash N=db1` and `make crash N=db2` together. Writes stop until one returns, and dbpilot never forces the replica set ([runbook R2](../../docs/07-operations-runbook.md#r2-two-nodes-are-down)).
+- Removing dbpilot: `ssh -F .ssh_config control 'sudo dbpilot-uninstall'` (main README section 8).
+
+When you finish, take back the test rule: `make set K=open_mongo_to_my_ip V=false` and `make up`, or delete the lab (step Z).
 
 ## U. Look at the lab at any time
 
@@ -359,6 +483,7 @@ Point your domain's `A` record at `control_public_ip` first (`dig +short <domain
 make status               # stack, outputs and running servers
 make outputs              # addresses only
 make ssh                  # log in to control
+make lab-test             # every check again
 ```
 
 ## V. Come back later
@@ -370,7 +495,7 @@ cd ~/Projects/dbpilot/infra/aws-lab
 make check
 ```
 
-If SSH times out, run `make my-ip` (step K).
+If SSH times out, run `make my-ip` (step K). If the AWS key expired, repeat steps D and E.
 
 ## W. Change a setting
 
@@ -387,13 +512,16 @@ To run `pulumi` or `aws` commands by hand, open a shell that already has the rig
 make shell
 ```
 
-## X. Use another region or profile
+## X. Use another region, profile or keys
 
 Options go after the command:
 
 ```bash
-make up AWS_REGION=us-east-1 AWS_PROFILE=dbpilot-lab KEY=~/.ssh/other STACK=dev
+make up AWS_REGION=us-east-1 AWS_PROFILE=dbpilot-lab STACK=dev
+make key config CONTROL_KEY=~/.ssh/other-control DB_KEY=~/.ssh/other-db
 ```
+
+Give the same `CONTROL_KEY` and `DB_KEY` to every later command (`ssh-config`, `servers`), or the SSH names use the default keys.
 
 ## Y. All commands
 
@@ -405,26 +533,32 @@ make up AWS_REGION=us-east-1 AWS_PROFILE=dbpilot-lab KEY=~/.ssh/other STACK=dev
 | `make aws-user` | Creates a small IAM user with EC2 rights and saves it as profile `dbpilot-lab` |
 | `make aws-use-bootstrap` | Uses your own key as profile `dbpilot-lab` (when IAM users are blocked) |
 | `make aws-bootstrap-delete` | Deletes the first key from AWS and from `.aws/` |
-| `make key` | Creates `~/.ssh/dbpilot-lab` if missing |
-| `make config` | Creates stack `dev`, sets public key, your IP and region |
+| `make key` | Creates `~/.ssh/dbpilot-control` and `~/.ssh/dbpilot-db` if missing |
+| `make config` | Creates stack `dev`, sets both public keys, your IP and the region |
 | `make set K=name V=value` | Sets one Pulumi setting |
-| `make open-web` | Opens ports 80 and 443 to the internet |
-| `make my-ip` | Allows your current IP for SSH (one rule changes) |
+| `make open-web` | Opens ports 80 and 443 of `control` to the internet |
+| `make open-mongo` | Opens 27017 of the database servers to your IP only |
+| `make my-ip` | Allows your current IP (the rules for your IP change) |
 | `make check` | Shows versions and who you are in AWS |
 | `make preview` | Shows what would change. Changes nothing |
 | `make up` | Creates or updates the servers (asks `yes`) |
 | `make status` | Shows the stack and running servers |
 | `make outputs` | Shows the addresses |
 | `make ssh-config` | Writes `.ssh_config` with the names `control`, `db1`, `db2`, `db3` |
-| `make fingerprints` | Prints the real SSH fingerprints of `db1`, `db2`, `db3` from the AWS boot log |
+| `make fingerprints` | Prints and saves the real SSH fingerprints of `db1` to `db3` from the AWS boot log |
 | `make fingerprints-ssh` | The same, read over SSH. For when the AWS log no longer has them |
-| `make servers` | Optional shortcut (step P): key on `control`, user `dbpilot` on `db1`, `db2`, `db3`, then a `READY` test |
+| `make kernel` | Moves `db1` to `db3` to kernel 6.8, one after the other (`./fix-kernel.sh db1` for one) |
+| `make install` | Installs dbpilot on `control`. Options `DOMAIN=` and `VERSION=` |
+| `make servers` | Copies the database key to dbpilot on `control`, then tests the login to `db1` to `db3` |
+| `make add-servers` | Adds `db1` to `db3` to dbpilot and runs its checks. You confirm each fingerprint |
+| `make lab-test` | Checks the whole lab. Prints `PASS` or `FAIL` for each check |
+| `make crash N=db1` | Cuts the power of one server at once. It boots again with the same addresses |
+| `make stop N=db1` | Stops one server cleanly. `make start N=db1` starts it |
 | `make ssh` | Logs in to `control` |
 | `make shell` | Opens a shell with the lab's settings |
 | `make destroy` | Deletes everything in AWS, then lists leftovers (must be empty) |
 | `make clean` | Removes `venv/` and caches. Keeps `.state/` and `.aws/` |
 | `make clean-all` | `destroy`, then `clean`, then removes the stack and `.state/` |
-| `./fix-kernel.sh db1` | Moves a database server to kernel 6.8 and reboots it |
 
 ## Z. Delete everything
 
@@ -457,19 +591,24 @@ aws iam delete-user --user-name dbpilot-lab-pulumi
 
 | What you see | What to do |
 |---|---|
-| `Operation timed out` on SSH | Your IP changed. Run `make my-ip` (step K) |
-| `The config profile (dbpilot-lab) could not be found` | Redo steps D and E |
-| `AccessDenied ... service control policy` on `make aws-user` | Run `make aws-use-bootstrap` instead (step E) |
-| `InvalidClientTokenId` or `no valid credential sources` | `make check`. Redo steps D and E |
+| `the AWS key of profile dbpilot-lab is missing or expired` | Get your current key, then `make aws-bootstrap aws-use-bootstrap` (steps D and E) |
+| `This lab now uses two SSH keys` | `make key config` (steps F and G) |
+| `Operation timed out` on SSH | Your IP changed. `make my-ip` (step K) |
+| `AccessDenied ... service control policy` on `make aws-user` | `make aws-use-bootstrap` instead (step E) |
 | `UnauthorizedOperation` | Your AWS user needs EC2 and VPC permissions |
 | `VcpuLimitExceeded` | Step I, or `make set K=instance_type V=t3.small` |
-| `unable to open state directory` | `make state`, or run `make setup` |
 | `missing required configuration variable` | `make config` |
-| `Permission denied (publickey)` from the jump host | Use `ssh -F .ssh_config db1`. Run `make ssh-config` first |
-| `make servers` asks `Overwrite (y/n)?` | Press Ctrl+C and make sure `prepare-servers.sh` is up to date |
-| `READY` missing | Run `make servers` again |
-| `./fix-kernel.sh` says no 6.8 kernel | It stops before removing anything. Run `ssh -F .ssh_config db1 'sudo apt-get update && apt-cache policy linux-aws-lts-24.04'` |
-| `ERR_SSL_PROTOCOL_ERROR` | Step H (ports 80 and 443), DNS (step P), then wait two minutes. `HTTP 429` from Let's Encrypt means wait up to an hour |
+| `Permission denied (publickey)` | Use `ssh -F .ssh_config <name>`, after `make ssh-config`. Check both keys exist in `~/.ssh` |
+| `make install`: the name points at something else | Your own domain: set its `A` record to `control_public_ip`, wait, retry. With `sslip.io` this cannot happen |
+| `make install`: port 80 times out | `make open-web up` (step H) |
+| `dbpilot is not installed on control yet` | `make install` (step O) |
+| `db1 has no user dbpilot` | The server was not made by this lab's `make up`, or its first boot failed. Read `ssh -F .ssh_config db1 'sudo cloud-init status --long'` |
+| `READY` missing in `make servers` | Run it again. Then check that 22 is open from `control` to `db1` (security group `sg-db`) |
+| The fingerprints in `make add-servers` differ | Type `no`. Compare the same server. A replaced server has new values: `make fingerprints` |
+| `server check` shows `BLOCK` for the kernel | `make kernel` (step N) |
+| `./fix-kernel.sh` says no 6.8 kernel | It stops before removing anything. `ssh -F .ssh_config db1 'sudo apt-get update && apt-cache policy linux-aws-lts-24.04'` |
+| `ERR_SSL_PROTOCOL_ERROR` in the browser | Step H, then wait two minutes. `HTTP 429` from Let's Encrypt means wait up to an hour |
+| `mongosh` times out | `make open-mongo up`, and allow your IP under **Who can connect** (step T2) |
 | `pulumi: command not found` or it asks for a stack name | Use `make` commands, or `make shell` |
 
 More background and the manual steps: [docs/08-aws-ec2-testing.md](../../docs/08-aws-ec2-testing.md).

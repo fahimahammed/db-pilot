@@ -3,7 +3,7 @@ import { type AccessRule, type Database, type DatabaseUser, type Metrics, reques
 import { refreshReads, useRead, useSubmit, useUser } from '../data.tsx';
 import { useShowOnce } from '../one-time.tsx';
 import { Link, navigate } from '../router.tsx';
-import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, FocusNote, Labeled, Loading, Note, Page, SECONDARY, time } from '../ui.tsx';
+import { Badge, Button, Card, CONTROL, CopyButton, ErrorNote, Field, FocusNote, Labeled, Loading, Note, Page, readable, SECONDARY, time } from '../ui.tsx';
 import { bytes, duration } from '../units.ts';
 import { BackupCard } from './Backups.tsx';
 import { DatabaseBadge, operationPath } from './Databases.tsx';
@@ -47,12 +47,13 @@ function Situation({ database }: { database: Database }) {
   const open = (id: string, text: string) => <Link to={operationPath(id)} className="font-medium underline">{text}</Link>;
   return (
     <div className="space-y-3">
-      <p className="text-sm">{`MongoDB ${version} on ${servers.join(', ')}.${status === 'ready' ? '' : ` ${levelText({ level, servers })}`}`}</p>
+      <p className="-mt-2 font-mono text-xs text-slate-600 dark:text-slate-400">{`MongoDB ${version} · ${servers.join(', ')}`}</p>
+      {status !== 'ready' && <p className="text-sm">{levelText({ level, servers })}</p>}
       <div role="status" className="space-y-3 empty:hidden">
         {operationId && <Note tone="plain">A change is not finished yet. Others have to wait. {open(operationId, 'See its steps')}</Note>}
         {stopped && (
           <Note tone="error">
-            {status === 'ready' ? `The last change (${stopped.type}) failed.` : 'This database is not ready, because its last operation failed.'}{' '}
+            {status === 'ready' ? `The last change (${readable(stopped.type)}) failed.` : 'This database is not ready, because its last operation failed.'}{' '}
             {open(stopped.id, 'See what happened')}
           </Note>
         )}
@@ -68,7 +69,7 @@ const CONNECTION_WARNING = 80;
 
 function Health({ metrics: m }: { metrics: Metrics | null }) {
   if (!m) {
-    return <Card><h2 className="text-lg font-semibold">Now</h2><p>dbpilot has not measured this database yet. It does this every minute.</p></Card>;
+    return <Card><h2 className="text-lg font-medium">Now</h2><p>dbpilot has not measured this database yet. It does this every minute.</p></Card>;
   }
   /** Unknown is never shown as zero. */
   const show = <T,>(value: T | null, text: (value: T) => string): string => (value === null ? 'Unknown' : text(value));
@@ -91,7 +92,7 @@ function Health({ metrics: m }: { metrics: Metrics | null }) {
   ];
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Now</h2>
+      <h2 className="text-lg font-medium">Now</h2>
       <p className="text-sm">Of the primary. The list of servers shows the others.</p>
       {used !== null && used >= CONNECTION_WARNING && (
         <Note tone="warn">{`${percent(used)} of the connections are in use. New ones are refused at 100%. Use a smaller maxPoolSize, or allow more connections.`}</Note>
@@ -104,7 +105,7 @@ function Health({ metrics: m }: { metrics: Metrics | null }) {
           </div>
         ))}
       </dl>
-      <p className="text-sm text-slate-600 dark:text-slate-400">{`Measured ${new Date(m.at).toLocaleTimeString()}`}</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400">{`Measured ${time(new Date(m.at).toISOString())}`}</p>
     </Card>
   );
 }
@@ -112,12 +113,17 @@ function Health({ metrics: m }: { metrics: Metrics | null }) {
 function Connect({ database: { name, connectionString, connectionNote } }: { database: Database }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Connect</h2>
+      <h2 className="text-lg font-medium">Connect</h2>
       <p>Applications need three things: this address, a database user, and the CA file of this database.</p>
-      <p data-testid="connection-string" className="rounded-lg bg-slate-100 p-4 font-mono text-sm break-all dark:bg-slate-800">{connectionString}</p>
+      <div className="rounded-lg bg-slate-950 px-5 py-4 text-slate-100 ring-1 ring-black/5 dark:bg-[#0f0f10] dark:ring-white/8">
+        <p className="font-mono text-xs text-slate-400">Address</p>
+        <p data-testid="connection-string" className="mt-2 font-mono text-sm leading-6 break-all">{connectionString}</p>
+      </div>
       {connectionNote && <Note tone="warn">{connectionNote}</Note>}
-      <CopyButton text={connectionString} />
-      <p><a href={`${apiPath(name)}/ca.pem`} download className={SECONDARY}>Download CA file</a></p>
+      <div className="flex flex-wrap items-start gap-3">
+        <CopyButton text={connectionString} />
+        <a href={`${apiPath(name)}/ca.pem`} download className={SECONDARY}>Download CA file</a>
+      </div>
       <p className="text-sm">Give the file to the driver with the option <code>tlsCAFile</code>. Never turn certificate checks off.</p>
     </Card>
   );
@@ -167,7 +173,7 @@ const Item = ({ title, detail, state, children }: {
 function Users({ database: { name, users }, canChange }: { database: Database; canChange: boolean }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Database users</h2>
+      <h2 className="text-lg font-medium">Database users</h2>
       {users.length === 0 && <p>No users yet. Each application should have its own.</p>}
       {users.length > 0 && (
         <ul className="space-y-3">
@@ -227,7 +233,7 @@ function AddUser({ name }: { name: string }) {
   });
   return (
     <form className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={submit}>
-      <h3 className="font-semibold">Add a user</h3>
+      <h3 className="font-medium">Add a user</h3>
       <Field label="User name" value={username} onValue={setUsername} maxLength={32} autoComplete="off" />
       <Field label="Database of the user" value={database} onValue={setDatabase} maxLength={63} autoComplete="off"
         hint="MongoDB creates it with the first write." />
@@ -257,7 +263,7 @@ const ruleDetail = ({ purpose, note, value, resolved }: AccessRule): string =>
 function AccessRules({ database: { name, rules }, canChange }: { database: Database; canChange: boolean }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Who can connect</h2>
+      <h2 className="text-lg font-medium">Who can connect</h2>
       <p>The firewall refuses everyone who is not listed here. This control server can always use SSH.</p>
       {rules.length === 0 && <p>No address is allowed yet, so no application can connect.</p>}
       {rules.length > 0 && (
@@ -297,7 +303,7 @@ function AllowAddress({ name }: { name: string }) {
   });
   return (
     <form className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={submit}>
-      <h3 className="font-semibold">Allow an address</h3>
+      <h3 className="font-medium">Allow an address</h3>
       <Field label="IPv4 address, network or domain" value={value} onValue={setValue} autoComplete="off"
         hint="For example 203.0.113.7, 10.0.0.0/24 or app.example.com. dbpilot looks up a domain again every 5 minutes." />
       {everyone && (
@@ -333,7 +339,7 @@ function Action({ title, text, label, path }: { title: string; text: string; lab
   const { busy, error, submit } = useOperation(path);
   return (
     <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-      <h3 className="font-semibold">{title}</h3>
+      <h3 className="font-medium">{title}</h3>
       <p className="text-sm">{text}</p>
       <ErrorNote>{error}</ErrorNote>
       <Button secondary busy={busy} onClick={() => void submit()}>{label}</Button>
@@ -347,7 +353,7 @@ function Settings({ database }: { database: Database }) {
   const { busy, error, submit } = useOperation(`${apiPath(name)}/connections`, () => ({ maxConnections: Number(connections) }));
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Settings</h2>
+      <h2 className="text-lg font-medium">Settings</h2>
       <form className="space-y-3" onSubmit={submit}>
         <Field label="Most connections at once" type="number" min={50} max={64000} value={connections} onValue={setConnections}
           hint="MongoDB restarts to use a new number, one server after the other. With one server, the database is away for some seconds." />
@@ -380,7 +386,7 @@ function Names({ name, zone }: { name: string; zone: string | null }) {
   }
   return (
     <div className="space-y-2 border-t border-slate-200 pt-4 dark:border-slate-700">
-      <h3 className="font-semibold">DNS name</h3>
+      <h3 className="font-medium">DNS name</h3>
       <p className="text-sm">
         Applications can use a name in place of an IP address when dbpilot can change a Cloudflare zone.{' '}
         {role === 'owner' ? <Link to="/dns" className="font-medium underline">Set up Cloudflare</Link> : 'An owner can set this up.'}
@@ -398,7 +404,7 @@ function Import({ name }: { name: string }) {
   const { busy, error, submit } = useOperation(`${apiPath(name)}/imports`, () => ({ file, from, to }));
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Import a dump</h2>
+      <h2 className="text-lg font-medium">Import a dump</h2>
       <ErrorNote>{readError?.message}</ErrorNote>
       {data?.files.length === 0 && (
         <p className="break-words">
@@ -438,7 +444,7 @@ function Delete({ name, canBackUp }: { name: string; canBackUp: boolean }) {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Delete database</h2>
+      <h2 className="text-lg font-medium">Delete database</h2>
       <p>
         MongoDB stops and nobody can connect any more. {canBackUp ? 'Its backups stay in the storage and can still be restored.' : 'It has no backups.'}{' '}
         The data files stay on the server, so you can still copy them, and the server cannot be used for another database

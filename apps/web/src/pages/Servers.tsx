@@ -35,19 +35,19 @@ function ServerCard({ server, canCheck, canEdit }: { server: Server; canCheck: b
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold break-all">{name}</h2>
+        <h2 className="text-lg font-medium break-all">{name}</h2>
         {canCheck && <Button secondary busy={busy} onClick={() => void submit()}>{`Check ${name}`}</Button>}
       </div>
-      <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="font-medium">Address</dt>
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+        <dt className="text-slate-600 dark:text-slate-400">Address</dt>
         <dd className="break-all">{host}</dd>
-        <dt className="font-medium">SSH</dt>
+        <dt className="text-slate-600 dark:text-slate-400">SSH</dt>
         <dd className="break-all">{`${username}, port ${port}`}</dd>
-        <dt className="font-medium">Place</dt>
+        <dt className="text-slate-600 dark:text-slate-400">Place</dt>
         <dd className="break-all">{location || 'Not given'}</dd>
-        <dt className="font-medium">Database</dt>
+        <dt className="text-slate-600 dark:text-slate-400">Database</dt>
         <dd className="break-all">{usedBy ?? 'None, free to use'}</dd>
-        <dt className="font-medium">Fingerprint</dt>
+        <dt className="text-slate-600 dark:text-slate-400">Fingerprint</dt>
         <dd className="font-mono break-all">{hostKey}</dd>
       </dl>
       {canEdit && <Place name={name} location={location} />}

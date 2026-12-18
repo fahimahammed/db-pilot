@@ -7,6 +7,7 @@ const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
 };
 /** The console loads only its own files and talks only to this controller. */
 const POLICY = [
@@ -16,32 +17,39 @@ const POLICY = [
 
 export interface WebFiles {
   page: Buffer;
-  assets: { url: string; type: string; body: Buffer }[];
+  assets: { url: string; type: string; body: Buffer; cache: string }[];
 }
+
+/**
+ * The folders of the built console that are served. A file in `assets` has its content in its name,
+ * so it never changes. The logo and icons in `brand` keep their names, so browsers check them daily.
+ */
+const FOLDERS = [
+  { name: 'assets', cache: 'public, max-age=31536000, immutable' },
+  { name: 'brand', cache: 'public, max-age=86400' },
+];
 
 /** Reads the built console into memory, so no request can name a file on this computer. */
 export function loadWebFiles(dir: string): WebFiles | null {
   const page = join(dir, 'index.html');
   if (!existsSync(page)) return null;
-  const assetsDir = join(dir, 'assets');
-  const names = existsSync(assetsDir) ? readdirSync(assetsDir) : [];
   return {
     page: readFileSync(page),
-    assets: names.flatMap((name) => {
-      const type = TYPES[extname(name)];
-      return type ? [{ url: `/assets/${name}`, type, body: readFileSync(join(assetsDir, name)) }] : [];
+    assets: FOLDERS.flatMap(({ name: folder, cache }) => {
+      const from = join(dir, folder);
+      const names = existsSync(from) ? readdirSync(from) : [];
+      return names.flatMap((name) => {
+        const type = TYPES[extname(name)];
+        return type ? [{ url: `/${folder}/${name}`, type, body: readFileSync(join(from, name)), cache }] : [];
+      });
     }),
   };
 }
 
 export function assetRoutes(app: App, web: WebFiles): void {
-  for (const { url, type, body } of web.assets) {
+  for (const { url, type, body, cache } of web.assets) {
     app.get(url, { config: { access: 'public' }, schema: { hide: true } }, async (_req, reply) =>
-      reply
-        .type(type)
-        // The name changes with the content.
-        .header('cache-control', 'public, max-age=31536000, immutable')
-        .send(body),
+      reply.type(type).header('cache-control', cache).send(body),
     );
   }
 }
@@ -49,7 +57,7 @@ export function assetRoutes(app: App, web: WebFiles): void {
 /** The console has its own addresses, such as /servers. They all get the same page. */
 export function isPage(req: FastifyRequest): boolean {
   const path = req.url.split('?')[0] ?? '';
-  return req.method === 'GET' && !/^\/(api|assets)(\/|$)/.test(path) && !/[.%]/.test(path);
+  return req.method === 'GET' && !/^\/(api|assets|brand)(\/|$)/.test(path) && !/[.%]/.test(path);
 }
 
 export function addSecurityHeaders(reply: FastifyReply): void {

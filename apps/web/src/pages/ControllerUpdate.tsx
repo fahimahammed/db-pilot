@@ -21,7 +21,7 @@ export function ControllerUpdate() {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">dbpilot</h2>
+      <h2 className="text-lg font-medium">dbpilot</h2>
       <ErrorNote>{error?.message}</ErrorNote>
       {data && (
         <>

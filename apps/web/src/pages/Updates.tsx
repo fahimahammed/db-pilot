@@ -36,7 +36,7 @@ export function Updates({ database }: { database: Database }) {
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Updates</h2>
+      <h2 className="text-lg font-medium">Updates</h2>
       <p>
         {`MongoDB ${version}. `}
         {updateAvailable ? `${updateAvailable} passed dbpilot's tests and can be installed.` : 'This is the newest version that passed dbpilot\'s tests.'}
@@ -60,7 +60,7 @@ export function Updates({ database }: { database: Database }) {
         </form>
       )}
       <form className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={save.submit}>
-        <h3 className="font-semibold">Weekly window</h3>
+        <h3 className="font-medium">Weekly window</h3>
         <p className="text-sm">
           In this hour, dbpilot installs a newer tested patch by itself, but only when every server is healthy and caught up, a
           backup is less than 26 hours old, and nothing else runs. Otherwise it skips the week and sends an alert.

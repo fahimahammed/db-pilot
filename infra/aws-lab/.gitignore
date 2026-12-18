@@ -6,3 +6,5 @@ __pycache__/
 .aws/
 # Generated SSH config (make ssh-config)
 .ssh_config
+.fingerprints
+.fingerprints.new

@@ -14,8 +14,9 @@ test('an operation is watched live', async ({ page, control }) => {
   operations.create(OP);
   operations.setStatus('op1', 'running');
   operations.setStep('op1', 'prepare', 'running');
-  await page.getByRole('link', { name: 'cluster.create' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'cluster.create' })).toBeVisible();
+  await page.getByRole('link', { name: 'Cluster create' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cluster create' })).toBeVisible();
+  await expect(page.getByText('cluster.create', { exact: true })).toBeVisible();
   const step = (name: string) => page.getByRole('listitem').filter({ hasText: name });
   await expect(step('prepare')).toContainText('Running');
   await expect(step('install')).toContainText('Waiting');
@@ -63,10 +64,10 @@ test('when the controller is gone, the page says it is old and recovers alone', 
   operations.setStep('op1', 'prepare', 'running');
   await control.signIn(page, 'operator');
   await page.goto(`${control.url}/operations/op1`);
-  await expect(page.getByText('1. prepare')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Prepare' })).toBeVisible();
   await control.stop();
   await expect(page.getByRole('alert')).toContainText('Not up to date');
-  await expect(page.getByText('1. prepare')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Prepare' })).toBeVisible();
   operations.setStep('op1', 'prepare', 'done');
   await control.restart();
   await expect(page.getByRole('alert')).toHaveCount(0);

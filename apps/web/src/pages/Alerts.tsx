@@ -26,13 +26,13 @@ export function Alerts() {
 function Problems({ open, recent }: { open: Alert[]; recent: Alert[] }) {
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Open problems</h2>
+      <h2 className="text-lg font-medium">Open problems</h2>
       {open.length === 0 ? <p>None. dbpilot looks every minute.</p> : (
         <ul className="space-y-2">
           {open.map((a) => <li key={a.key} className="break-words"><Badge tone="error">Open</Badge>{` ${a.text} Since ${utc(a.openedAt)}.`}</li>)}
         </ul>
       )}
-      <h3 className="font-semibold">Recent</h3>
+      <h3 className="font-medium">Recent</h3>
       {recent.length === 0 ? <p className="text-sm">Nothing yet.</p> : (
         <ul className="space-y-1 text-sm">
           {recent.map((a) => (
@@ -70,7 +70,7 @@ function Mail({ data: { mail }, canChange }: { data: AlertsData; canChange: bool
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Email</h2>
+      <h2 className="text-lg font-medium">Email</h2>
       <p>One email for each minute in which something changed: new problems, problems that are solved, and failovers. Open problems are repeated once a day.</p>
       {!mail && <Note tone="warn">No email is set up, so nobody hears about problems.</Note>}
       {mail?.error && <Note tone="error">{`The last email could not be sent: ${mail.error}. dbpilot tries again every minute.`}</Note>}
@@ -121,7 +121,7 @@ function Heartbeat({ data: { heartbeat }, canChange }: { data: AlertsData; canCh
   });
   return (
     <Card>
-      <h2 className="text-lg font-semibold">Heartbeat</h2>
+      <h2 className="text-lg font-medium">Heartbeat</h2>
       <p>
         dbpilot cannot email you when it is stopped itself. Create a check at an outside service such as Healthchecks.io or
         Better Stack, set it to expect a call every minute, and enter its address here. The service alerts you when the calls stop.
