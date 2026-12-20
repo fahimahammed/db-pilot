@@ -312,6 +312,17 @@ export class FakeServer {
         this.agent = { active: 'inactive', enabled: 'disabled' };
         this.backupArgs = null;
         return done();
+      case 'server.reset': {
+        if (old?.['operationId'] !== id && this.receipts['mongodb.retire'] === undefined) return fail('dbpilot did not stop MongoDB on this server');
+        if (this.mongod.active === 'active' || this.agent.active === 'active') return fail('MongoDB is running, so nothing is removed');
+        this.set = new FakeSet();
+        this.configured = {};
+        this.certificate = '';
+        this.packages = {};
+        this.running = undefined;
+        this.receipts = {};
+        return done();
+      }
       case 'backup.install':
         this.packages['percona-backup-mongodb'] = `${String(args['version'])}-1.noble`;
         return done();

@@ -86,6 +86,7 @@ export const STEP_KEYS: Record<OperationType, string[]> = {
   'delete-user': ['delete-user', 'finish'],
   import: ['check-target', 'restore-archive', 'remove-import-user', 'check-data'],
   delete: ['last-backup', 'check-backup', 'keep-backup', 'remove-dns', 'stop-mongodb', 'close-firewall', 'finish'],
+  'reset-server': ['wipe-server', 'finish'],
   forget: ['remove-dns', 'finish'],
 };
 

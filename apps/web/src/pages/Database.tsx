@@ -447,8 +447,8 @@ function Delete({ name, canBackUp }: { name: string; canBackUp: boolean }) {
       <h2 className="text-lg font-medium">Delete database</h2>
       <p>
         MongoDB stops and nobody can connect any more. {canBackUp ? 'Its backups stay in the storage and can still be restored.' : 'It has no backups.'}{' '}
-        The data files stay on the server, so you can still copy them, and the server cannot be used for another database
-        until you install it again.
+        The data files stay on the server, so you can still copy them. To use the server for another database, reset it
+        under Servers. That removes the old data.
       </p>
       <form className="space-y-4" onSubmit={submit}>
         <Field label={`Type ${name} to confirm`} value={confirm} onValue={setConfirm} autoComplete="off" />

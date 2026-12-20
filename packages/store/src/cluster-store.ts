@@ -214,10 +214,20 @@ export class ClusterStore {
   }
 
   /** The cluster that uses, or used, this server. */
-  clusterOnServer(serverId: string): { name: string; status: ClusterStatus } | undefined {
+  clusterOnServer(serverId: string): { name: string; status: ClusterStatus; clusterId: string; nodeId: string; nodeState: NodeState } | undefined {
     return this.#db
-      .prepare('SELECT c.name, c.status FROM nodes n JOIN clusters c ON c.id = n.cluster_id WHERE n.server_id = ?')
-      .get(serverId) as { name: string; status: ClusterStatus } | undefined;
+      .prepare(
+        `SELECT c.name, c.status, c.id AS clusterId, n.id AS nodeId, n.state AS nodeState
+         FROM nodes n JOIN clusters c ON c.id = n.cluster_id WHERE n.server_id = ?`,
+      )
+      .get(serverId) as
+      | { name: string; status: ClusterStatus; clusterId: string; nodeId: string; nodeState: NodeState }
+      | undefined;
+  }
+
+  /** Frees the server for a new database. Only for a server whose data was removed. */
+  removeNode(id: string): void {
+    this.#db.prepare("DELETE FROM nodes WHERE id = ? AND (state = 'removed' OR cluster_id IN (SELECT id FROM clusters WHERE status = 'deleted'))").run(id);
   }
 
   /** The certificate that MongoDB should use. Its end date is saved later, when it is in use. */

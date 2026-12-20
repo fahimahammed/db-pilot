@@ -461,7 +461,7 @@ Users and passwords are not imported. Stop writes to the old database before the
 
 ### Delete a database
 
-Type its name to confirm. MongoDB stops and the firewall closes. The data files stay in `/var/lib/mongodb`, and the server cannot hold another database until you install Ubuntu again. With backups, dbpilot offers a last backup. Backups of a deleted database stay in the bucket. Delete the bucket yourself when you no longer need them.
+Type its name to confirm. MongoDB stops and the firewall closes. The data files stay in `/var/lib/mongodb`, and the server cannot hold another database until you reset it: open **Servers**, choose **Reset** on that server and type its name. A reset removes the old data and the MongoDB programs for good (backups in the bucket stay), and dbpilot refuses it unless it stopped MongoDB on that server itself. Afterwards give the login user full sudo again (step 4.3) like on a new server. With backups, dbpilot offers a last backup. Backups of a deleted database stay in the bucket. Delete the bucket yourself when you no longer need them.
 
 ## 7. Backups and restore
 

@@ -81,7 +81,7 @@ export function useNewDatabase() {
 export const NoFreeServer = () => (
   <Note tone="warn">
     There is no free server. Each database needs its own server, and a server whose database was deleted still
-    holds the old data. <Link to="/servers" className="font-medium underline">Go to servers</Link>
+    holds the old data until you reset it. <Link to="/servers" className="font-medium underline">Go to servers</Link>
   </Note>
 );
 

@@ -76,6 +76,79 @@ describe('databases', () => {
     await create({ server: 'db2' });
   });
 
+  describe('reset of a server', () => {
+    const reset = (name = 'db1', confirm = name) => call('POST', `/api/servers/${name}/reset`, { confirm });
+    const listed = async () => (await call('GET', '/api/servers')).body.servers[0];
+    /** A person gives the login user full sudo again, as for any new server. */
+    const regrantSudo = () => server.files.set('/etc/sudoers.d/dbpilot-lab', 'full sudo');
+    const deleteShop = async () => finished(await call('DELETE', '/api/clusters/shop', { confirm: 'shop' }));
+
+    test('removes the old data, so that a new database can use the server', async () => {
+      await create();
+      await deleteShop();
+      expect(await listed()).toMatchObject({ usedBy: 'shop', canReset: true });
+      expect((await reset('db1', 'wrong')).status).toBe(422);
+      const done = await finished(await reset());
+      expect(done).toMatchObject({ type: 'reset-server', clusterName: 'shop' });
+      expect(await listed()).toMatchObject({ usedBy: null, canReset: false });
+      expect(Object.keys(server.receipts)).toEqual(['server.reset']);
+      expect(server.replicaSet).toBeNull();
+      expect(t.audit.list({ limit: 10 }).map((e) => `${e.action} ${e.target} ${e.result}`)).toContain('server.reset db1 ok');
+      expect(server.packages).toEqual({});
+      regrantSudo();
+      await create({ name: 'other' });
+      expect(server.replicaSet?._id).toBe('other');
+    });
+
+    test('is refused for a database that is in use, a free server and a missing one', async () => {
+      expect(await reset()).toMatchObject({ status: 409, body: { message: expect.stringContaining('holds no old data') } });
+      await create();
+      expect(await reset()).toMatchObject({ status: 409, body: { message: expect.stringContaining('in use by "shop"') } });
+      expect((await listed()).canReset).toBe(false);
+      expect((await reset('nope')).status).toBe(404);
+      expect(server.replicaSet?._id).toBe('shop');
+    });
+
+    test('does not touch a server where dbpilot never stopped MongoDB', async () => {
+      await create();
+      server.down = true;
+      await finished(await call('DELETE', '/api/clusters/shop', { confirm: 'shop', serverIsGone: true }));
+      server.down = false;
+      server.mongod = { active: 'active', enabled: 'enabled' };
+      const result = await finished(await reset(), 'failed');
+      expect(result.error).toContain('did not stop MongoDB');
+      expect(await listed()).toMatchObject({ usedBy: 'shop', canReset: true });
+      expect(server.replicaSet?._id).toBe('shop');
+    });
+
+    test('continues after a lost connection, and does not wipe twice', async () => {
+      await create();
+      await deleteShop();
+      server.trouble = (command) => (command === 'helper server.reset' ? () => { throw new ConnectionLostError('cable'); } : undefined);
+      const started = await reset();
+      await finished(started, 'unknown');
+      expect(await listed()).toMatchObject({ usedBy: 'shop' });
+      server.trouble = undefined;
+      const before = server.changes.filter((c) => c === 'server.reset').length;
+      expect((await call('POST', `/api/operations/${started.body.operationId}/resume`)).status).toBe(202);
+      await expect.poll(async () => (await listed()).usedBy, { interval: 5 }).toBeNull();
+      expect(server.changes.filter((c) => c === 'server.reset').length).toBe(before);
+    });
+
+    test('a reset from an older operation does not count for a new one', async () => {
+      await create();
+      await deleteShop();
+      await finished(await reset());
+      regrantSudo();
+      await create({ name: 'other' });
+      await finished(await call('DELETE', '/api/clusters/other', { confirm: 'other' }));
+      server.receipts['mongodb.retire'] = { operationId: 'x', argsSha256: 'y' };
+      const before = server.changes.filter((c) => c === 'server.reset').length;
+      await finished(await reset());
+      expect(server.changes.filter((c) => c === 'server.reset').length).toBe(before + 1);
+    });
+  });
+
   test('the server list names the database, and a check no longer blocks on it', async () => {
     expect((await call('GET', '/api/servers')).body.servers[0].usedBy).toBeNull();
     await create();

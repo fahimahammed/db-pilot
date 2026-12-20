@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { type CheckResult, request, type Server } from '../api.ts';
+import { type CheckResult, request, type Server, type Started } from '../api.ts';
 import { refreshReads, useRead, useSubmit, useUser } from '../data.tsx';
-import { Link } from '../router.tsx';
+import { Link, navigate } from '../router.tsx';
+import { operationPath } from './Databases.tsx';
 import { Badge, Button, Card, ErrorNote, Field, Loading, Note, Page, PRIMARY } from '../ui.tsx';
 
 export function Servers() {
@@ -26,7 +27,7 @@ export function Servers() {
 }
 
 function ServerCard({ server, canCheck, canEdit }: { server: Server; canCheck: boolean; canEdit: boolean }) {
-  const { name, host, port, username, hostKey, usedBy, location } = server;
+  const { name, host, port, username, hostKey, usedBy, location, canReset } = server;
   const [result, setResult] = useState<CheckResult | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     setResult(null);
@@ -51,6 +52,7 @@ function ServerCard({ server, canCheck, canEdit }: { server: Server; canCheck: b
         <dd className="font-mono break-all">{hostKey}</dd>
       </dl>
       {canEdit && <Place name={name} location={location} />}
+      {canEdit && canReset && usedBy !== null && <Reset name={name} database={usedBy} />}
       <ErrorNote>{error}</ErrorNote>
       <div role="status" className="space-y-3">
         {busy && <p className="text-sm">Checking {name}. This only reads from the server…</p>}
@@ -91,6 +93,26 @@ function Place({ name, location }: { name: string; location: string }) {
         hint="Such as the provider and its zone. Two servers of one database should not share it." />
       <ErrorNote>{error}</ErrorNote>
       <Button type="submit" busy={busy}>Save place</Button>
+    </form>
+  );
+}
+
+function Reset({ name, database }: { name: string; database: string }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const { busy, error, submit } = useSubmit(async () => {
+    const { operationId } = await request<Started>('POST', `/api/servers/${encodeURIComponent(name)}/reset`, { confirm });
+    navigate(operationPath(operationId));
+  });
+  if (!open) return <Button secondary onClick={() => setOpen(true)}>Reset<span className="sr-only"> {name}</span> to use it again</Button>;
+  return (
+    <form className="space-y-3" onSubmit={submit}>
+      <Note tone="warn">
+        {`The database "${database}" was deleted, but its data is still on ${name}. Resetting removes that data and the MongoDB programs for good. Backups in the backup storage stay. Afterwards ${name} is like a new server: give the login user full sudo again (step 4.3 of README.md), then use it for a database.`}
+      </Note>
+      <Field label={`Type ${name} to confirm`} value={confirm} onValue={setConfirm} autoComplete="off" />
+      <ErrorNote>{error}</ErrorNote>
+      <Button type="submit" busy={busy}>Remove the old data of {name}</Button>
     </form>
   );
 }

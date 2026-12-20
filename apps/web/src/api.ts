@@ -16,6 +16,8 @@ export interface Server {
   location: string;
   /** The database whose data is on this server. */
   usedBy: string | null;
+  /** The database is deleted, so the old data can be removed and the server used again. */
+  canReset: boolean;
 }
 export interface CheckResult {
   ready: boolean;

@@ -105,6 +105,10 @@ func (s *server) run(c Cmd) (string, error) {
 		s.active[last] = "active"
 	case c.Name == "systemd-run":
 		s.active[rollbackUnit+".timer"] = "active"
+	case c.Name == "apt-get" && strings.Contains(line, " purge "):
+		for _, a := range c.Args {
+			delete(s.install, a)
+		}
 	case c.Name == "apt-get" && strings.Contains(line, "percona"):
 		if !s.exists(policyPath) {
 			s.t.Error("services could start during the installation")
@@ -189,6 +193,7 @@ func TestRequestsThatAreRefused(t *testing.T) {
 func FuzzRequest(f *testing.F) {
 	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"firewall.apply","args":{"ssh":{"port":22,"from":["10.0.0.1/32"]},"clients":[]}}`))
 	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"mongodb.configure","args":{"address":"10.0.0.5","replicaSet":"a"}}`))
+	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"server.reset","args":{}}`))
 	f.Add([]byte(`{"protocol":1,"operationId":"a","op":"backup.restore","args":{"from":"a","to":"b","time":"2026-12-16T08:00:00","backup":""}}`))
 	f.Fuzz(func(t *testing.T, input []byte) {
 		s := newServer(t)
@@ -588,5 +593,82 @@ func TestRunCommandKeepsTheEndOfTheOutput(t *testing.T) {
 	_, _ = io.Copy(&big, strings.NewReader(strings.Repeat("x", outputLimit*3)))
 	if len(big.String()) > outputLimit {
 		t.Error("the output has no limit")
+	}
+}
+
+func stoppedServer(t *testing.T) *server {
+	s := newServer(t)
+	s.install["percona-server-mongodb-server"] = "installed 8.0.40-17.noble"
+	_, _ = s.writeFile(dataDir+"/WiredTiger", []byte("x"), 0o600, 0, 0)
+	_, _ = s.writeFile(dataDir+"/diagnostic.data/metrics", []byte("y"), 0o600, 0, 0)
+	_, _ = s.writeFile(caPath, []byte("ca"), 0o644, 0, 0)
+	_, _ = s.writeFile(certPath, []byte("key"), 0o640, 0, 0)
+	s.must("system.prepare", "p", none{})
+	s.must("mongodb.retire", "r", none{})
+	return s
+}
+
+func TestResetRemovesTheDataOfAStoppedServer(t *testing.T) {
+	s := stoppedServer(t)
+	_ = os.Symlink("/etc", s.path(dataDir+"/link"))
+	s.must("server.reset", "x1", none{})
+	if len(s.install) != 0 || !s.did("apt-mark unhold percona-server-mongodb-server") {
+		t.Errorf("the programs are still installed: %v", s.install)
+	}
+	if names, _ := readDirNames(s.path(dataDir)); len(names) != 0 {
+		t.Errorf("left in the data folder: %v", names)
+	}
+	if _, err := os.Stat("/etc"); err != nil {
+		t.Error("it followed a link")
+	}
+	if s.exists(caPath) || s.exists(certPath) {
+		t.Error("the certificates are still there")
+	}
+	receipts := s.ask("status", "x", none{}).Result.(map[string]any)["receipts"].(map[string]any)
+	if len(receipts) != 1 || receipts["server.reset"].(map[string]any)["operationId"] != "x1" {
+		t.Errorf("receipts: %v", receipts)
+	}
+	// The same operation again, as after a lost connection, still succeeds.
+	s.must("server.reset", "x1", none{})
+}
+
+func TestResetKeepsTheDataWhenThePackagesCannotGo(t *testing.T) {
+	s := stoppedServer(t)
+	s.fail = "apt-get"
+	s.refuses("server.reset", none{}, "broken")
+	if s.read(dataDir+"/WiredTiger") != "x" || s.install["percona-server-mongodb-server"] == "" {
+		t.Error("something is gone after a failure")
+	}
+}
+
+func TestResetRefusesARunningDatabase(t *testing.T) {
+	for _, unit := range []string{"mongod.service", agentUnit} {
+		s := stoppedServer(t)
+		s.active[unit] = "active"
+		s.refuses("server.reset", none{}, "is running")
+		if s.read(dataDir+"/WiredTiger") != "x" {
+			t.Errorf("%s: the data is gone", unit)
+		}
+	}
+}
+
+func TestResetRefusesAServerThatDbpilotDidNotStop(t *testing.T) {
+	s := newServer(t)
+	_, _ = s.writeFile(dataDir+"/WiredTiger", []byte("x"), 0o600, 0, 0)
+	s.refuses("server.reset", none{}, "did not stop MongoDB")
+	if s.read(dataDir+"/WiredTiger") != "x" {
+		t.Error("the data is gone")
+	}
+	// A second reset of an operation that is not the first one has no right to repeat either.
+	s = stoppedServer(t)
+	s.must("server.reset", "x0", none{})
+	s.refuses("server.reset", none{}, "did not stop MongoDB")
+}
+
+func TestResetTakesNoArguments(t *testing.T) {
+	s := stoppedServer(t)
+	s.refuses("server.reset", map[string]string{"path": "/"}, "unknown field")
+	if s.read(dataDir+"/WiredTiger") != "x" {
+		t.Error("the data is gone")
 	}
 }

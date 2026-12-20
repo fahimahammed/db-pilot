@@ -291,6 +291,32 @@ export function clusterRoutes(app: App, deps: RouteDeps, { deps: clusterDeps, wo
     },
   );
 
+  /** Empties a server that held a deleted database. The data of that database is gone for good. */
+  app.post(
+    '/api/servers/:name/reset',
+    {
+      config: { access: ['owner'] },
+      schema: {
+        params: z.object({ name: z.string().max(32) }),
+        body: z.strictObject({ confirm: z.string().max(100) }),
+        response: { 202: Started },
+      },
+    },
+    async (req, reply) => {
+      const server = servers.getByName(req.params.name);
+      if (req.body.confirm !== server.name) throw new HttpError(422, 'not_confirmed', 'Type the name of the server to confirm');
+      const held = clusters.clusterOnServer(server.id);
+      if (!held) throw new ConflictError(`${server.name} holds no old data`);
+      if (held.status !== 'deleted' && held.nodeState !== 'removed') {
+        throw new ConflictError(`${server.name} is in use by "${held.name}". Delete that database first`);
+      }
+      const operationId = change(req, { action: 'server.reset', target: server.name }, () =>
+        planOperation(clusterDeps, held.clusterId, 'reset-server', actorOf(req).email, () => ({ params: { nodeId: held.nodeId } })));
+      worker.wake();
+      return reply.code(202).header('location', `/api/operations/${operationId}`).send({ operationId });
+    },
+  );
+
   const UserPath = ByName.extend({ username: z.string().max(64) });
   const Instances = z.int().min(1).max(1000).default(1);
 

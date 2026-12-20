@@ -45,6 +45,7 @@ var operations = map[string]func(*System, *call) (any, error){
 	"mongodb.install":   installMongo,
 	"mongodb.configure": configureMongo,
 	"mongodb.retire":    retireMongo,
+	"server.reset":      resetServer,
 	"mongodb.import":    importArchive,
 	"firewall.apply":    applyFirewall,
 	"firewall.confirm":  confirmFirewall,

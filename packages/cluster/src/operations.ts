@@ -116,6 +116,16 @@ const renameMembers = (t: Tools): Step => ({
   },
 });
 
+/** Removes the old data from the server. The operation id is in the check, because the same receipt stays from older resets. */
+const wipeServer = (t: Tools): Step => {
+  const n = () => t.target(t.text('nodeId'));
+  return {
+    key: 'wipe-server',
+    run: () => n().helper('server.reset', {}, 10 * MINUTE),
+    check: async () => ((await n().node.status()).receipts['server.reset']?.operationId === t.c.operationId ? 'done' : 'not_done'),
+  };
+};
+
 const removeRecords = (t: Tools): Step => {
   const named = () => t.clusters.members(t.cluster.id).find((n) => n.hostname !== null);
   const connect = ({ hostname, number }: { hostname: string | null; number: number }) => {
@@ -358,6 +368,8 @@ export const PLANS = {
     closeFirewall(t),
     local('finish', () => t.clusters.setStatus(t.cluster.id, 'deleted')),
   ],
+  /** Empties a server that held a deleted database, so that a new one can use it. */
+  'reset-server': (t) => [wipeServer(t), local('finish', () => t.clusters.removeNode(t.text('nodeId')))],
   /** For a server that is gone. Nothing is changed on it. */
   forget: (t) => [removeRecords(t), local('finish', () => t.clusters.setStatus(t.cluster.id, 'deleted'))],
 } satisfies Record<string, Plan>;

@@ -66,6 +66,7 @@ const ALLOWED: Record<string, string> = {
   'DELETE /api/clusters/:name/members/:member': 'o O to tO',
   'POST /api/clusters/:name/switchover': 'o O to tO',
   'POST /api/clusters/:name/recover': 'O tO',
+  'POST /api/servers/:name/reset': 'O tO',
   'POST /api/clusters/:name/imports': 'o O to tO',
   'GET /api/imports': 'o O to tO',
   'GET /api/dns': 'v o O tv to tO',

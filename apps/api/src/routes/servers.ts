@@ -27,6 +27,8 @@ const ServerView = z.object({
   location: z.string(),
   /** The database whose data is on this server. A deleted database keeps its data there. */
   usedBy: z.string().nullable(),
+  /** The database is deleted, so the old data can be removed and the server used again. */
+  canReset: z.boolean(),
 });
 const Location = z.string().trim().max(60);
 const FindingView = z.object({
@@ -71,7 +73,10 @@ export function serverRoutes(app: App, deps: RouteDeps): void {
       schema: { response: { 200: z.object({ servers: z.array(ServerView) }) } },
     },
     async () => ({
-      servers: servers.list().map((s) => ({ ...s, usedBy: clusters.clusterOnServer(s.id)?.name ?? null })),
+      servers: servers.list().map((s) => {
+        const held = clusters.clusterOnServer(s.id);
+        return { ...s, usedBy: held?.name ?? null, canReset: held !== undefined && (held.status === 'deleted' || held.nodeState === 'removed') };
+      }),
     }),
   );
 
