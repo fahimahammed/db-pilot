@@ -11,13 +11,33 @@ Self-hosted MongoDB hosting and management. You run dbpilot on one **control ser
 
 > **Status.** The features are built and tested against simulated servers. They are still being proven on real servers. Use throwaway servers and fake data until you have passed the checks in [docs/05-human-testing-guide.md](./docs/05-human-testing-guide.md), and read [docs/06-production-deployment.md](./docs/06-production-deployment.md) before you put real data on it.
 
+## Quick install (any VPS, AWS EC2 or bare-metal Ubuntu server)
+
+**Supported:** Ubuntu 24.04 LTS on `x86_64`, for the control server and every database server. The installer stops on any other system (Debian, Rocky, Amazon Linux, Ubuntu 22.04, ARM). On another distribution, create an Ubuntu 24.04 server instead. Docker is not needed.
+
+1. Create an Ubuntu 24.04 server with 2 vCPU, 4 GB RAM and 40 GB disk. On EC2 give it an Elastic IP.
+2. Point a DNS `A` record (for example `dbpilot.example.com`) at its public IP. For a quick test, use `<ip-with-dashes>.sslip.io`.
+3. Open TCP **80** and **443** to the internet and **22** to your own IP only (provider firewall or EC2 security group).
+4. Log in over SSH and run:
+
+```bash
+v=0.1.3   # use 0.1.3 or newer, see the releases page
+curl -fLO "https://github.com/fahimahammed/db-pilot/releases/download/v$v/install.sh"
+sudo sh install.sh --domain dbpilot.example.com "$v"
+```
+
+5. Copy the **setup code** it prints, open `https://dbpilot.example.com/`, and create the first owner ([3.4](#34-create-the-first-owner)).
+6. Prepare your database servers ([section 4](#4-prepare-the-database-servers)) and add them ([section 5](#5-add-the-servers-to-dbpilot)).
+
+The sections below explain each step, with checks and fixes.
+
 ## Which installation do you need?
 
 | You want to | Where it runs | Follow |
 |---|---|---|
 | Run dbpilot for real (or for a real test) | An Ubuntu 24.04 VPS from any provider, EC2 included | [2. What you need](#2-what-you-need), then [3. Install dbpilot](#3-install-dbpilot-on-the-control-server) |
 | Get the database servers ready | Each Ubuntu 24.04 database server | [4. Prepare the database servers](#4-prepare-the-database-servers) |
-| Create test servers on EC2 with commands, install dbpilot and test it | AWS EC2, driven from your Mac or Linux PC | [10. Test servers on AWS](#10-test-servers-on-aws) |
+| Use AWS EC2 for the servers | AWS EC2 | [10. Test servers on AWS](#10-test-servers-on-aws) |
 | Work on the code, run the tests, or try the console locally | Your Mac or Linux PC (Windows: WSL 2) | [11. Run from source](#11-run-from-source) |
 | Publish a signed release | GitHub Actions | [docs/09-github-release.md](./docs/09-github-release.md) |
 | Update or remove an installed dbpilot | The control server | [8. Day-to-day](#8-day-to-day), [Remove dbpilot](#remove-dbpilot-from-the-control-server) |
@@ -82,7 +102,7 @@ How many servers do you need?
 
 Two database servers are **not** highly available: when either one stops, writes stop. Use one or three.
 
-**Any VPS works.** Hetzner, DigitalOcean, AWS EC2 or another provider: this guide is the same for all of them, and [2.4](#24-what-differs-between-providers) lists the few settings that differ. On EC2, the [AWS lab](#10-test-servers-on-aws) creates four test servers and does sections 3 to 5 for you with `make` commands.
+**Any VPS works.** Hetzner, DigitalOcean, AWS EC2 or another provider: this guide is the same for all of them, and [2.4](#24-what-differs-between-providers) lists the few settings that differ. On EC2, see [10. Test servers on AWS](#10-test-servers-on-aws) for the settings to use.
 
 ## 2. What you need
 
@@ -160,7 +180,7 @@ If you do not want a jump host yet, the database servers can keep SSH open to yo
 | Trusted source for the fingerprint ([4.5](#45-write-down-the-servers-real-fingerprint)) | **Console** (the web terminal) | **Recovery Console** or **Droplet Console** | The **system log** (Get system log), or the **EC2 serial console** | The web terminal of the panel |
 | Zones for three database servers | `fsn1`, `nbg1`, `hel1`, or different hosts with a placement group | Different hosts in one region | Three availability zones | Different hosts |
 
-On EC2, a test lab with all of this already set up is one command away: [10. Test servers on AWS](#10-test-servers-on-aws).
+For the EC2 settings in one place, see [10. Test servers on AWS](#10-test-servers-on-aws).
 
 ### 2.5 Accounts and a domain
 
@@ -568,22 +588,21 @@ sudo rm -rf /opt/dbpilot /var/lib/dbpilot /var/lib/dbpilot-update /etc/dbpilot
 
 ## 10. Test servers on AWS
 
-Do not have servers yet? The AWS lab creates the control server and three database servers on EC2, with two SSH keys: one for `control`, one for `db1` to `db3`. It then installs dbpilot, adds the three servers and tests them, with short `make` commands. Everything is installed inside the project folder. The short version, on **MAC**:
+An EC2 instance is used like any other VPS. Follow sections 2 to 5 and use these settings:
 
-```bash
-cd infra/aws-lab
-make setup aws-bootstrap aws-use-bootstrap   # tools and AWS login
-make key config open-web                     # two SSH keys, settings, web ports
-make up                                      # 4 servers
-make ssh-config fingerprints kernel          # SSH names, trusted fingerprints, kernel 6.8
-make install                                 # dbpilot on control. Then create the owner in the browser
-make servers add-servers                     # dbpilot gets the db key and adds db1, db2, db3
-make lab-test                                # every check PASS
-```
+| Setting | Value |
+|---|---|
+| Image | Ubuntu Server 24.04 LTS, `x86_64` (not Graviton or ARM) |
+| Size | Control: `t3.medium`. Database (testing): `t3.medium`. Database (production): `m6i.xlarge` or larger, with a separate EBS volume formatted XFS |
+| Login user | `ubuntu` (use it as `<LOGIN_USER>` in [2.3](#23-ssh-from-your-computer)) |
+| Key pairs | Import `dbpilot-control` and `dbpilot-db` ([2.2](#22-the-two-ssh-keys)). Use the first for the control server, the second for the database servers |
+| Network | One VPC. Put the three database servers in three availability zones |
+| Public IP | Give the control server an **Elastic IP**, so its address survives a stop |
+| Security groups | Control: 80 and 443 from anywhere, 22 from your IP. Database: 22 and 27017 from the control server's group, 27017 from the database group itself, and from your application's addresses |
+| Kernel | The 24.04 image can ship kernel 7.0, which can crash MongoDB. Switch to 6.8 on each **database** server ([4.3](#43-check-the-kernel-and-the-cpu)) |
+| Fingerprint | Read it from **Get system log** or the EC2 serial console ([4.5](#45-write-down-the-servers-real-fingerprint)) |
 
-The lab does sections 3 to 5 of this README for you: the database servers get the user `dbpilot` at first boot (4.2), and dbpilot uses their **private** IPs. Then create a database (section 6) and run the failover tests. Run `make destroy` when you finish, because servers cost money while they run.
-
-Step-by-step guide and tests: [infra/aws-lab/README.md](./infra/aws-lab/README.md). Background: [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md).
+Servers cost money while they run. Terminate test instances and release unused Elastic IPs when you finish. Background and a full walk-through: [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md).
 
 ## 11. Run from source
 
@@ -667,7 +686,6 @@ Run one test file with `pnpm exec vitest run <path>`. The browser tests talk to 
 | `packages/backup` | S3 and R2 storage, backup locks and restore windows |
 | `helper` | The Go helper, the only way dbpilot gets root on a database server |
 | `scripts` | Installer, uninstaller, release build, systemd units |
-| `infra/aws-lab` | Test servers on AWS EC2 |
 
 To publish a release, see [docs/09-github-release.md](./docs/09-github-release.md).
 
@@ -675,10 +693,9 @@ To publish a release, see [docs/09-github-release.md](./docs/09-github-release.m
 
 | Page | Use |
 |---|---|
-| [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md) | Create 4 test servers on AWS, step by step |
+| [docs/08-aws-ec2-testing.md](./docs/08-aws-ec2-testing.md) | Test servers on AWS EC2 (parts that used the removed `make` lab are out of date) |
 | [docs/05-human-testing-guide.md](./docs/05-human-testing-guide.md) | Tests to run by hand on real servers |
 | [docs/06-production-deployment.md](./docs/06-production-deployment.md) | Going to production |
 | [docs/07-operations-runbook.md](./docs/07-operations-runbook.md) | Failures, restores and recovery |
 | [docs/09-github-release.md](./docs/09-github-release.md) | Publish a new dbpilot release |
-| [infra/aws-lab/README.md](./infra/aws-lab/README.md) | Every `make` command of the AWS lab |
 | [dbpilot.md](./dbpilot.md) | Requirements, decisions and architecture |
